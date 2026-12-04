@@ -31,8 +31,11 @@ Open `http://localhost:3000`. It ships with two live showcase trips (`/t/seoul-d
 
 ## Deploying to Vercel
 
-1. Connect this repository (`petergillies/roamkit`) in Vercel.
-2. Add optional environment variables (see `.env.example`):
+1. Import **`petergillies/roamkit`** in Vercel.
+2. **Add persistent storage (never pauses, zero SQL setup)**:
+   - Open your Vercel project → **Storage** tab → **Create Database** → choose **Upstash Redis** (free tier).
+   - Connect it to your RoamKit project. Vercel automatically injects `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`), and RoamKit detects them automatically.
+3. Add optional environment variables under **Settings → Environment Variables** (see `.env.example`):
    - `GEMINI_API_KEY` — unlocks live AI translation, cultural place blurbs, bilingual allergy/taxi card generation, brain-dump note parsing, and AI chat.
-   - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — enables persistent multi-device sync across your travel group (run `supabase/schema.sql` once in Supabase SQL Editor).
-   - `TRIP_AUTH_SECRET` — any random 32+ character string for signing passcode cookies.
+   - `TRIP_AUTH_SECRET` — any random 32+ character string for signing group passcode cookies.
+4. Redeploy—you're live!
