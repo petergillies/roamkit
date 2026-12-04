@@ -13,7 +13,7 @@ export async function GET(
     return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
   }
 
-  const cookieToken = req.cookies.get(`pt_unlock_${trip.slug}`)?.value;
+  const cookieToken = req.cookies.get(`rk_unlock_${trip.slug}`)?.value;
   const isUnlocked = verifyUnlockToken(trip.slug, trip.passcodeHash, cookieToken);
 
   if (!isUnlocked) {
@@ -48,7 +48,7 @@ export async function PATCH(
     return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
   }
 
-  const cookieToken = req.cookies.get(`pt_unlock_${trip.slug}`)?.value;
+  const cookieToken = req.cookies.get(`rk_unlock_${trip.slug}`)?.value;
   if (!verifyUnlockToken(trip.slug, trip.passcodeHash, cookieToken)) {
     return NextResponse.json({ error: 'Passcode required' }, { status: 401 });
   }

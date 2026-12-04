@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    const token = req.cookies.get(`pt_unlock_${trip.slug}`)?.value;
+    const token = req.cookies.get(`rk_unlock_${trip.slug}`)?.value;
     if (!verifyUnlockToken(trip.slug, trip.passcodeHash, token)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

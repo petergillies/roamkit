@@ -15,11 +15,11 @@ export async function GET(
   const { slug } = await context.params;
   const trip = await getTripBySlug(slug);
 
-  const name = trip ? trip.title : 'PocketTrip';
+  const name = trip ? trip.title : 'RoamKit';
   const colors = THEME_BG[trip?.theme || 'neobrutalist'] || THEME_BG.neobrutalist;
 
   const manifest = {
-    name: `${name} — PocketTrip`,
+    name: `${name} — RoamKit`,
     short_name: name.slice(0, 14),
     description: trip
       ? `${trip.destination.city}, ${trip.destination.country} pocket travel companion`

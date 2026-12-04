@@ -13,10 +13,10 @@ export async function generateMetadata({
   const { slug } = await params;
   const trip = await getTripBySlug(slug);
   return {
-    title: trip ? `${trip.title} — PocketTrip` : 'Trip — PocketTrip',
+    title: trip ? `${trip.title} — RoamKit` : 'Trip — RoamKit',
     description: trip
-      ? `${trip.destination.city}, ${trip.destination.country} bespoke pocket travel companion.`
-      : 'Bespoke pocket travel companion.',
+      ? `${trip.destination.city}, ${trip.destination.country} bespoke travel companion.`
+      : 'Bespoke travel companion.',
     manifest: `/t/${slug}/manifest.webmanifest`,
   };
 }
@@ -34,7 +34,7 @@ export default async function TripPage({
   }
 
   const cookieStore = await cookies();
-  const token = cookieStore.get(`pt_unlock_${trip.slug}`)?.value;
+  const token = cookieStore.get(`rk_unlock_${trip.slug}`)?.value;
   const isUnlocked = verifyUnlockToken(trip.slug, trip.passcodeHash, token);
 
   if (!isUnlocked) {

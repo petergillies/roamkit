@@ -43,7 +43,7 @@ export default function LandingClient({ showcaseTrips }: LandingClientProps) {
             <span className="pt-brand-badge">
               <Compass size={18} strokeWidth={2.8} />
             </span>
-            <span>PocketTrip</span>
+            <span>RoamKit</span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -60,7 +60,7 @@ export default function LandingClient({ showcaseTrips }: LandingClientProps) {
         <section className="pt-hero-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <h1 className="pt-heading" style={{ fontSize: 'clamp(36px, 5vw, 54px)', lineHeight: 1.02 }}>
-              One bespoke pocket app for every trip you take.
+              One bespoke travel kit for every trip you take.
             </h1>
 
             <p
@@ -73,7 +73,7 @@ export default function LandingClient({ showcaseTrips }: LandingClientProps) {
                 fontWeight: 500,
               }}
             >
-              Punch in your destination, stay address, dietary needs, and rough ideas—no accounts, no spreadsheets. PocketTrip mints a shareable, offline-ready mobile app with your own theme, bilingual taxi &amp; allergy cards, pin map, survival phrases, and group spend wheel.
+              Punch in your destination, stay address, dietary needs, and rough ideas—no accounts, no spreadsheets. RoamKit mints a shareable, offline-ready mobile app with your own theme, bilingual taxi &amp; allergy cards, pin map, survival phrases, and group spend wheel.
             </p>
 
             {/* Interactive Theme Preview Bar */}

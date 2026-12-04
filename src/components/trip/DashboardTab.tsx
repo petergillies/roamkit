@@ -54,7 +54,7 @@ export default function DashboardTab({
 
   useEffect(() => {
     if (!showCurrency) return;
-    const cacheKey = `pt_rate_${trip.destination.localCurrency}_${trip.homeCurrency}`;
+    const cacheKey = `rk_rate_${trip.destination.localCurrency}_${trip.homeCurrency}`;
     const cached = typeof window !== 'undefined' ? localStorage.getItem(cacheKey) : null;
     if (cached) {
       const parsed = parseFloat(cached);

@@ -230,7 +230,7 @@ export default function TripBuilderClient() {
             <span className="pt-brand-badge">
               <Compass size={18} strokeWidth={2.8} />
             </span>
-            <span>PocketTrip</span>
+            <span>RoamKit</span>
           </Link>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

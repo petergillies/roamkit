@@ -6,11 +6,11 @@ import { DEMO_TRIPS } from './seedDemo';
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const AUTH_SECRET = process.env.TRIP_AUTH_SECRET || 'pocket-trip-local-dev-secret-change-in-prod';
+const AUTH_SECRET = process.env.TRIP_AUTH_SECRET || 'roamkit-local-dev-secret-change-in-prod';
 
 const LOCAL_DATA_DIR = path.join(process.cwd(), '.data');
 const LOCAL_FILE = path.join(LOCAL_DATA_DIR, 'trips.json');
-const TMP_FILE = '/tmp/pocket-trip-trips.json';
+const TMP_FILE = '/tmp/roamkit-trips.json';
 
 function useSupabase(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);

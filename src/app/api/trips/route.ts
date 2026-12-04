@@ -206,7 +206,7 @@ export async function POST(req: NextRequest) {
 
     // Auto-unlock for the creator's browser
     if (passcodeHash) {
-      response.cookies.set(`pt_unlock_${saved.slug}`, signUnlockToken(saved.slug, passcodeHash), {
+      response.cookies.set(`rk_unlock_${saved.slug}`, signUnlockToken(saved.slug, passcodeHash), {
         httpOnly: true,
         sameSite: 'lax',
         path: '/',

@@ -1,6 +1,6 @@
-# PocketTrip
+# RoamKit
 
-A lightweight, **zero-signup** web tool that lets anyone punch in their destination, accommodation, dietary restrictions, rough itinerary ideas, and preferred visual theme—and instantly mint a shareable, offline-ready **pocket travel companion** (`/t/[slug]`).
+A lightweight, **zero-signup** web tool that lets anyone punch in their destination, accommodation, dietary restrictions, rough itinerary ideas, and preferred visual theme—and instantly mint a shareable, offline-ready **bespoke travel companion** (`/t/[slug]`).
 
 Born out of a bespoke Neobrutalist Seoul 2026 trip app, re-architected from the ground up to work for **any traveler, any group, and any destination** without Google Sheets or accounts.
 
@@ -31,7 +31,7 @@ Open `http://localhost:3000`. It ships with two live showcase trips (`/t/seoul-d
 
 ## Deploying to Vercel
 
-1. Connect this repository (`petergillies/pocket-trip`) in Vercel.
+1. Connect this repository (`petergillies/roamkit`) in Vercel.
 2. Add optional environment variables (see `.env.example`):
    - `GEMINI_API_KEY` — unlocks live AI translation, cultural place blurbs, bilingual allergy/taxi card generation, brain-dump note parsing, and AI chat.
    - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — enables persistent multi-device sync across your travel group (run `supabase/schema.sql` once in Supabase SQL Editor).

@@ -29,7 +29,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'PocketTrip — Bespoke Travel Companion Generator',
+  title: 'RoamKit — Bespoke Travel Companion Generator',
   description:
     'Punch in your destination, stay, rough itinerary, and preferences to mint a zero-signup, themed pocket travel app for your trip crew.',
   icons: {

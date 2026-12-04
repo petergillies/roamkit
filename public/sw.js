@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pocket-trip-v2';
+const CACHE_NAME = 'roamkit-v1';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

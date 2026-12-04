@@ -87,14 +87,14 @@ export default function TripAppShell({
   useEffect(() => {
     if (trip) {
       try {
-        localStorage.setItem(`pt_offline_${slug}`, JSON.stringify(trip));
+        localStorage.setItem(`rk_offline_${slug}`, JSON.stringify(trip));
       } catch {
         // ignore quota errors
       }
     } else if (!locked) {
       // Try offline cache if server couldn't reach
       try {
-        const cached = localStorage.getItem(`pt_offline_${slug}`);
+        const cached = localStorage.getItem(`rk_offline_${slug}`);
         if (cached) setTrip(JSON.parse(cached));
       } catch {
         // ignore
@@ -253,7 +253,7 @@ export default function TripAppShell({
           </button>
 
           <Link href="/" style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
-            ← Back to PocketTrip
+            ← Back to RoamKit
           </Link>
         </form>
       </div>

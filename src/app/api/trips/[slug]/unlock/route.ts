@@ -25,7 +25,7 @@ export async function POST(
   });
 
   if (trip.passcodeHash) {
-    res.cookies.set(`pt_unlock_${trip.slug}`, signUnlockToken(trip.slug, trip.passcodeHash), {
+    res.cookies.set(`rk_unlock_${trip.slug}`, signUnlockToken(trip.slug, trip.passcodeHash), {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
