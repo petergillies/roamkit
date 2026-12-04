@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PocketTrip
 
-## Getting Started
+A lightweight, **zero-signup** web tool that lets anyone punch in their destination, accommodation, dietary restrictions, rough itinerary ideas, and preferred visual theme—and instantly mint a shareable, offline-ready **pocket travel companion** (`/t/[slug]`).
 
-First, run the development server:
+Born out of a bespoke Neobrutalist Seoul 2026 trip app, re-architected from the ground up to work for **any traveler, any group, and any destination** without Google Sheets or accounts.
+
+## Features
+
+- **4-Step Trip Builder (`/new`)** with live city geocoding (auto-fills timezone, local language, currency, emergency numbers, and destination-smart map links) and a real-time mobile preview.
+- **4 Selectable Theme Presets** (switchable anytime, plus Light/Dark mode):
+  - **Neobrutalist** — bold borders, hard offset shadows, sticker accents
+  - **Clean Glass** — frosted surfaces, slate neutrals, cobalt highlights
+  - **Editorial Postcard** — warm paper tones, serif display typography
+  - **Midnight** — high-contrast dark canvas with amber & cyan accents
+- **Show-to-Local Card Vault**: Full-screen, high-contrast bilingual **Taxi**, **Allergy/Dietary** (with regional hidden-ingredient warnings), **Emergency**, and **Custom** cards with text-zoom and tap-to-speak audio.
+- **Rough Itinerary + Rain Plan Toggle**: Dated days + a **Flexible / Ideas** bucket, one-tap Rain Mode to highlight indoor stops, 💡 AI local context (cached per stop), and destination-smart navigation links (Google + Apple everywhere, Naver in South Korea, Amap in China).
+- **Built-in Interactive Pin Map**: Auto-plots accommodations and geocoded itinerary stops on Leaflet/Carto tiles (light/dark) with Rain-Safe filtering, plus optional custom embed support.
+- **Language Companion & AI Guide**: Auto-tailored survival phrasebook with Web Speech TTS, Quick Translate (with save-to-deck), and trip-aware AI chat.
+- **Logistics & Checklist**: Multiple stays (Wi-Fi/door codes, booking links, 1-tap Taxi Card), Flight Tracker cards, and shared pre-trip checklist.
+- **Group Spend & Weighted "Who Pays?" Roulette**: In-app multi-currency expense logging, live balance bars, minimum-transfer settlement solver, and the balance-weighted roulette wheel mini-game.
+- **Zero Signup, Passcode Lock & Offline PWA**: Server-verified optional group passcodes, dynamic per-trip PWA web manifests (`/t/[slug]/manifest.webmanifest`), QR code sharing, and offline Service Worker caching.
+
+## Local Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`. It ships with two live showcase trips (`/t/seoul-demo` and `/t/kyoto-autumn`) and works immediately using a local JSON store in `.data/trips.json`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploying to Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Connect this repository (`petergillies/pocket-trip`) in Vercel.
+2. Add optional environment variables (see `.env.example`):
+   - `GEMINI_API_KEY` — unlocks live AI translation, cultural place blurbs, bilingual allergy/taxi card generation, brain-dump note parsing, and AI chat.
+   - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` — enables persistent multi-device sync across your travel group (run `supabase/schema.sql` once in Supabase SQL Editor).
+   - `TRIP_AUTH_SECRET` — any random 32+ character string for signing passcode cookies.
