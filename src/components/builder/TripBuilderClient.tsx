@@ -198,15 +198,24 @@ export default function TripBuilderClient() {
           passcode,
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { trip?: { slug?: string }; error?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        setErrorMsg(`Server returned HTTP ${res.status}: ${rawText.slice(0, 140)}`);
+        setSubmitting(false);
+        return;
+      }
       if (!res.ok || !data.trip?.slug) {
-        setErrorMsg(data.error || 'Could not create trip. Please try again.');
+        setErrorMsg(data.error || `Could not create trip (HTTP ${res.status}).`);
         setSubmitting(false);
         return;
       }
       router.push(`/t/${data.trip.slug}`);
-    } catch {
-      setErrorMsg('Network error creating trip.');
+    } catch (err) {
+      console.error('Mint trip error:', err);
+      setErrorMsg(err instanceof Error ? `Error creating trip: ${err.message}` : 'Network error creating trip.');
       setSubmitting(false);
     }
   };

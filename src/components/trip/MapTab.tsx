@@ -1,32 +1,38 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ExternalLink, Layers, MapPin, Umbrella } from 'lucide-react';
 import { PublicTrip } from '@/lib/types';
 import { buildMapLinks } from '@/lib/countryMeta';
+import type { MapPinItem } from './LeafletMapCanvas';
+
+const LeafletMapCanvas = dynamic(() => import('./LeafletMapCanvas'), {
+  ssr: false,
+  loading: () => (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: 12,
+        fontWeight: 800,
+        color: 'var(--text-muted)',
+      }}
+    >
+      Loading interactive map...
+    </div>
+  ),
+});
 
 interface MapTabProps {
   trip: PublicTrip;
   isDark: boolean;
 }
 
-interface MapPinItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  category: string;
-  lat: number;
-  lng: number;
-  rainSafe?: boolean;
-  notes?: string;
-  kind: 'stay' | 'stop';
-}
-
 export default function MapTab({ trip, isDark }: MapTabProps) {
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<import('leaflet').Map | null>(null);
-  const markersRef = useRef<import('leaflet').LayerGroup | null>(null);
-
   const [filter, setFilter] = useState<'all' | 'rainSafe' | 'stays'>('all');
   const [selectedPin, setSelectedPin] = useState<MapPinItem | null>(null);
   const [useCustomEmbed, setUseCustomEmbed] = useState(Boolean(trip.customMapEmbedUrl));
@@ -74,76 +80,6 @@ export default function MapTab({ trip, isDark }: MapTabProps) {
     if (filter === 'stays') return pins.filter((p) => p.kind === 'stay');
     return pins;
   }, [pins, filter]);
-
-  useEffect(() => {
-    if (useCustomEmbed || !mapContainerRef.current) return;
-    let cancelled = false;
-
-    (async () => {
-      const L = (await import('leaflet')).default;
-      if (cancelled || !mapContainerRef.current) return;
-
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-
-      const map = L.map(mapContainerRef.current, {
-        center: [trip.destination.lat, trip.destination.lng],
-        zoom: 12,
-        zoomControl: false,
-      });
-
-      const tileUrl = isDark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-
-      L.tileLayer(tileUrl, {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        maxZoom: 19,
-      }).addTo(map);
-
-      const group = L.layerGroup().addTo(map);
-      mapInstanceRef.current = map;
-      markersRef.current = group;
-
-      const bounds: [number, number][] = [];
-
-      filteredPins.forEach((pin) => {
-        const bg =
-          pin.kind === 'stay'
-            ? '#F472B6'
-            : pin.category === 'food' || pin.category === 'drink'
-            ? '#FDE047'
-            : '#A3E635';
-
-        const icon = L.divIcon({
-          className: 'pt-custom-pin',
-          html: `<div style="width:28px;height:28px;border-radius:999px;background:${bg};border:2.5px solid #111;box-shadow:2px 2px 0 #111;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900;color:#111;">${pin.kind === 'stay' ? '🏠' : '📍'}</div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
-        });
-
-        const marker = L.marker([pin.lat, pin.lng], { icon }).addTo(group);
-        marker.on('click', () => setSelectedPin(pin));
-        bounds.push([pin.lat, pin.lng]);
-      });
-
-      if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
-      } else if (bounds.length === 1) {
-        map.setView(bounds[0], 14);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-  }, [filteredPins, isDark, trip.destination.lat, trip.destination.lng, useCustomEmbed]);
 
   const pinLinks = selectedPin
     ? buildMapLinks(
@@ -202,7 +138,13 @@ export default function MapTab({ trip, isDark }: MapTabProps) {
             allow="geolocation"
           />
         ) : (
-          <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+          <LeafletMapCanvas
+            centerLat={trip.destination.lat}
+            centerLng={trip.destination.lng}
+            pins={filteredPins}
+            isDark={isDark}
+            onSelectPin={setSelectedPin}
+          />
         )}
       </div>
 

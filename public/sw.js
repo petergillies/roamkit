@@ -1,9 +1,9 @@
-const CACHE_NAME = 'pocket-trip-v1';
+const CACHE_NAME = 'pocket-trip-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/icon.svg']).catch(() => {}))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/icon.svg']).catch(() => {}))
   );
 });
 
@@ -21,8 +21,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Skip external tile/API requests from blocking
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Network-first for HTML & API trip payloads, falling back to cache offline
   event.respondWith(
