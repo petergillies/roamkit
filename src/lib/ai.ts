@@ -14,10 +14,27 @@ const MODEL_CHAIN = [
   'gemini-3-flash-preview',
 ];
 
+export function detectGeminiKey(): { apiKey: string | null; envVarName: string | null } {
+  const candidates: [string, string | undefined][] = [
+    ['GEMINI_API_KEY', process.env.GEMINI_API_KEY],
+    ['GOOGLE_GENERATIVE_AI_API_KEY', process.env.GOOGLE_GENERATIVE_AI_API_KEY],
+    ['GOOGLE_API_KEY', process.env.GOOGLE_API_KEY],
+    ['API_KEY', process.env.API_KEY],
+    ['NEXT_PUBLIC_GEMINI_API_KEY', process.env.NEXT_PUBLIC_GEMINI_API_KEY],
+    ['VITE_GEMINI_API_KEY', process.env.VITE_GEMINI_API_KEY],
+  ];
+  for (const [name, val] of candidates) {
+    if (val && val.trim()) {
+      return { apiKey: val.trim(), envVarName: name };
+    }
+  }
+  return { apiKey: null, envVarName: null };
+}
+
 function getClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!apiKey || !apiKey.trim()) return null;
-  return new GoogleGenAI({ apiKey: apiKey.trim() });
+  const { apiKey } = detectGeminiKey();
+  if (!apiKey) return null;
+  return new GoogleGenAI({ apiKey });
 }
 
 function stripJsonFences(text: string): string {
@@ -51,7 +68,9 @@ function extractJsonObject(text: string): Record<string, unknown> | null {
   const cleaned = stripJsonFences(text);
   try {
     const parsed = JSON.parse(cleaned);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   } catch {
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
@@ -74,13 +93,13 @@ interface GenerateOptions {
 /**
  * Resilient Gemini caller:
  * 1. Tries models in MODEL_CHAIN in order.
- * 2. If Google Search grounding fails for a model (e.g. unsupported on free tier / key),
- *    immediately retries that model without search grounding before moving to the next model.
+ * 2. If Google Search grounding fails for a model, immediately retries that model
+ *    without search grounding before moving to the next model.
  */
-async function callGemini(
+export async function callGemini(
   prompt: string,
   options: GenerateOptions = {}
-): Promise<{ text: string; sources: string[]; error?: string }> {
+): Promise<{ text: string; sources: string[]; modelUsed?: string; error?: string }> {
   const ai = getClient();
   if (!ai) {
     return { text: '', sources: [], error: 'NO_API_KEY' };
@@ -119,13 +138,12 @@ async function callGemini(
           sources.push(...Array.from(new Set(urls)).slice(0, 3));
         }
 
-        return { text, sources };
+        return { text, sources, modelUsed: model };
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         lastError = msg;
         console.warn(`[RoamKit AI] model=${model} search=${withSearch} failed:`, msg);
 
-        // If the API key itself is invalid/unauthorized, fail fast instead of looping all models
         if (
           msg.includes('API_KEY_INVALID') ||
           msg.includes('API key not valid') ||
@@ -263,28 +281,29 @@ function normalizeAiStops(
 ): ItineraryStop[] {
   const validCategories = ['food', 'sight', 'drink', 'transit', 'shop', 'stay', 'other'];
 
-  return items.slice(0, 20).map((raw, i) => {
+  return items.slice(0, 22).map((raw, i) => {
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     const title = String(item.title || 'Untitled Stop').trim();
     const area = String(item.area || destination.city).trim();
     const rawLat = typeof item.lat === 'number' ? item.lat : parseFloat(String(item.lat ?? ''));
     const rawLng = typeof item.lng === 'number' ? item.lng : parseFloat(String(item.lng ?? ''));
 
-    // Sanity check coordinates are roughly within ~2 degrees of destination city
+    // Allow up to ~6 degrees radius so car/beach day trips keep their real map coordinates
     const hasValidCoords =
       !isNaN(rawLat) &&
       !isNaN(rawLng) &&
-      Math.abs(rawLat - destination.lat) < 2.5 &&
-      Math.abs(rawLng - destination.lng) < 2.5;
+      Math.abs(rawLat - destination.lat) < 6.0 &&
+      Math.abs(rawLng - destination.lng) < 6.0;
 
     const lat = hasValidCoords ? rawLat : undefined;
     const lng = hasValidCoords ? rawLng : undefined;
 
     return {
       id: `stop-${Date.now().toString(36)}-${i}`,
-      date: typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date.trim())
-        ? item.date.trim()
-        : '',
+      date:
+        typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date.trim())
+          ? item.date.trim()
+          : '',
       time: typeof item.time === 'string' && item.time.trim() ? item.time.trim() : 'Flexible',
       title,
       area,
@@ -320,7 +339,6 @@ function deterministicLineFallback(
   const start = new Date(`${startDate}T12:00:00Z`);
 
   return lines.map((line, i) => {
-    // Detect "Day 1:", "Day 2 -" etc.
     let date = '';
     const dayMatch = line.match(/^day\s*(\d+)\s*[:\-–]?\s*(.*)$/i);
     let cleanTitle = line;
@@ -357,18 +375,18 @@ function deterministicLineFallback(
     return {
       id: `stop-${Date.now().toString(36)}-${i}`,
       date,
-      time: date ? 'Flexible' : 'Flexible',
+      time: 'Flexible',
       title: cleanTitle.slice(0, 90),
       area: destination.city,
       category,
-      notes: '',
+      notes: cleanTitle.length > 90 ? cleanTitle : '',
       rainSafe,
       externalLinks: buildMapLinks(`${cleanTitle} ${destination.city}`, destination.countryCode),
     };
   });
 }
 
-function buildDateList(startDate: string, endDate: string, maxDays = 6): string[] {
+function buildDateList(startDate: string, endDate: string, maxDays = 7): string[] {
   const start = new Date(`${startDate}T12:00:00Z`);
   const end = new Date(`${endDate}T12:00:00Z`);
   if (isNaN(start.getTime())) return [];
@@ -418,7 +436,6 @@ Return ONLY a JSON array (max 15 items) where each object has:
     return normalizeAiStops(arr, destination);
   }
 
-  // Always preserve the user's notes via deterministic fallback if AI is unavailable
   return deterministicLineFallback(trimmed, destination, startDate);
 }
 
@@ -437,52 +454,114 @@ export interface StarterItineraryInput {
 
 export async function generateStarterItinerary(
   input: StarterItineraryInput
-): Promise<{ stops: ItineraryStop[]; usedAi: boolean; error?: string }> {
-  const { destination, startDate, endDate, travelerCount, vibes = [], pace = 'balanced', stayName, stayAddress, allergies = [], notes = '' } = input;
-  const dates = buildDateList(startDate, endDate, 5);
+): Promise<{
+  stops: ItineraryStop[];
+  tripBriefCard?: InfoCard;
+  usedAi: boolean;
+  error?: string;
+}> {
+  const {
+    destination,
+    startDate,
+    endDate,
+    travelerCount,
+    vibes = [],
+    pace = 'balanced',
+    stayName,
+    stayAddress,
+    allergies = [],
+    notes = '',
+  } = input;
+
+  const dates = buildDateList(startDate, endDate, 7);
   const stopsPerDay = pace === 'relaxed' ? 2 : pace === 'packed' ? 4 : 3;
 
-  const prompt = `You are an expert local travel planner creating a realistic, rough, pocket-friendly itinerary for ${travelerCount > 1 ? `a group of ${travelerCount} travelers` : 'a solo traveler'} visiting ${destination.city}, ${destination.country} (city center lat ${destination.lat}, lng ${destination.lng}).
+  const prompt = `You are a deeply knowledgeable local travel planner creating a bespoke, rough, practical itinerary for ${travelerCount > 1 ? `a group of ${travelerCount} travelers` : 'a solo traveler'} visiting ${destination.city}, ${destination.country} (city center lat ${destination.lat}, lng ${destination.lng}).
 
-DATES TO COVER: ${dates.join(', ')} (plus include 2 unscheduled Flexible rainy-day/backup ideas with "date": "").
-PACE: ${pace} (~${stopsPerDay} stops per day, max 14 total stops).
-INTERESTS / VIBES: ${vibes.length > 0 ? vibes.join(', ') : 'great local food, iconic neighborhoods, atmospheric bars/cafes, cultural highlights'}.
-BASE STAY: ${stayName || stayAddress ? `${stayName || ''} ${stayAddress || ''}`.trim() : 'Central neighborhood'}.
-DIETARY / ALLERGIES TO KEEP IN MIND: ${allergies.length > 0 ? allergies.join(', ') : 'None'}.
-USER NOTES / MUST-DOS TO INCORPORATE:
+DATES: ${startDate} to ${endDate} (schedule stops across these dates: ${dates.join(', ')}, plus include 2 unscheduled Flexible rainy-day/backup ideas with "date": "").
+PACE: ${pace} (~${stopsPerDay} stops per day, 9 to 16 total stops).
+INTERESTS / VIBES: ${vibes.length > 0 ? vibes.join(', ') : 'authentic local food, neighborhoods, cultural highlights'}.
+BASE STAY: ${stayName || stayAddress ? `${stayName || ''} ${stayAddress || ''}`.trim() : 'Central area'}.
+DIETARY / ALLERGIES: ${allergies.length > 0 ? allergies.join(', ') : 'None'}.
+TRAVELER'S OWN PROMPT / PREFERENCES / QUESTIONS:
 """
-${notes.trim().slice(0, 3000) || 'None provided — suggest your best curated local hits!'}
+${notes.trim().slice(0, 3500) || 'Suggest your best curated local hits!'}
 """
 
-Return ONLY a JSON array of 8 to 14 real, specific places/neighborhoods in ${destination.city}. Every item MUST have:
+CRITICAL INSTRUCTIONS:
+1. Directly honor EVERY preference in the traveler's prompt (e.g., if they want non-touristy/local spots, skip generic tourist traps; if they have a car, include worthwhile coastal/beach/countryside day trips with real coordinates; if they ask about local holidays or events during ${startDate}–${endDate}, identify any real public holidays, religious/cultural festivals, or seasonal traditions happening during those exact dates and weave celebration stops into the matching day(s)!).
+2. Include a concise "tripBrief" object summarizing local holidays/events during ${startDate}–${endDate} and key local logistics tips answering any questions from their prompt.
+
+Return ONLY valid JSON with this exact shape:
 {
-  "date": "YYYY-MM-DD from the dates above, or empty string for the 2 Flexible backup ideas",
-  "time": "HH:mm like 10:00, 13:00, 19:30, or Flexible",
-  "title": "Specific real landmark, market, neighborhood, cafe, or restaurant name",
-  "area": "District or neighborhood name",
-  "category": "food|sight|drink|shop|transit|other",
-  "notes": "1-2 punchy, practical local tips (what to order, best vibe, rain note, or allergy tip)",
-  "rainSafe": true or false (include at least 40% rainSafe indoor/covered spots),
-  "lat": real latitude number for this spot,
-  "lng": real longitude number for this spot
+  "tripBrief": {
+    "headline": "Local Holidays & Trip Brief (${startDate} – ${endDate})",
+    "summary": "2-4 concise sentences directly answering any prompt questions (holidays happening during these dates & how locals celebrate, driving/parking tips if relevant, and local vibe notes).",
+    "highlights": ["3-4 crisp bullet points: specific holiday dates/traditions, best local-only tips, or road-trip advice"]
+  },
+  "stops": [
+    {
+      "date": "YYYY-MM-DD from ${dates.join(', ')}, or empty string for Flexible backup ideas",
+      "time": "HH:mm like 09:30, 13:00, 19:30, or Flexible",
+      "title": "Specific real place, beach, market, neighborhood, festival, or restaurant",
+      "area": "District, town, or coast name",
+      "category": "food|sight|drink|shop|transit|other",
+      "notes": "1-2 punchy, practical tips (why locals love it, what to order, holiday note, or parking/driving tip)",
+      "rainSafe": true or false,
+      "lat": real latitude number for this spot,
+      "lng": real longitude number for this spot
+    }
+  ]
 }`;
 
   const { text, error } = await callGemini(prompt, { json: true });
-  const arr = text ? extractJsonArray(text) : null;
-  if (arr && arr.length > 0) {
-    return { stops: normalizeAiStops(arr, destination), usedAi: true };
+  const parsedObj = text ? extractJsonObject(text) : null;
+  const parsedStopsRaw = parsedObj && Array.isArray(parsedObj.stops)
+    ? parsedObj.stops
+    : text
+    ? extractJsonArray(text)
+    : null;
+
+  if (parsedStopsRaw && parsedStopsRaw.length > 0) {
+    const stops = normalizeAiStops(parsedStopsRaw, destination);
+
+    let tripBriefCard: InfoCard | undefined;
+    const brief = parsedObj?.tripBrief as Record<string, unknown> | undefined;
+    if (brief && (brief.summary || Array.isArray(brief.highlights))) {
+      tripBriefCard = {
+        id: `card-brief-${Date.now().toString(36)}`,
+        type: 'custom',
+        title: 'Local Brief & Holidays',
+        subtitle: `${destination.city} • ${startDate} → ${endDate}`,
+        icon: '🧭',
+        accent: 'yellow',
+        pinnedToHome: true,
+        localLanguageLabel: 'TRIP INTELLIGENCE',
+        localHeadline: String(brief.headline || `Local Brief: ${destination.city}`),
+        localBody: String(brief.summary || ''),
+        localBullets: Array.isArray(brief.highlights) ? brief.highlights.map(String) : undefined,
+      };
+    }
+
+    return { stops, tripBriefCard, usedAi: true };
   }
 
-  // Fallback: preserve any notes + create a helpful multi-day skeleton
-  const fromNotes = notes.trim()
-    ? deterministicLineFallback(notes, destination, startDate)
-    : [];
-
-  if (fromNotes.length > 0) {
-    return { stops: fromNotes, usedAi: false, error };
+  // Fallback when AI is not configured or failed:
+  // Only split into lines if the user wrote a multi-line list; don't turn a natural-language prompt paragraph into a fake stop!
+  const looksLikeBulletList = notes.trim().split(/\r?\n/).filter((l) => l.trim().length > 2).length >= 2;
+  if (looksLikeBulletList) {
+    return {
+      stops: deterministicLineFallback(notes, destination, startDate),
+      usedAi: false,
+      error,
+    };
   }
 
-  const vibeLabel = vibes.length > 0 ? vibes.slice(0, 3).join(', ') : 'local food, markets & neighborhood walks';
+  const aiReason =
+    error === 'NO_API_KEY'
+      ? 'Set GEMINI_API_KEY in Vercel → Settings → Environment Variables (and redeploy) to unlock automatic AI itinerary generation.'
+      : `AI itinerary generation couldn't complete (${error?.slice(0, 110) || 'check GEMINI_API_KEY'}). Tap "✨ AI Plan / Import" above to retry.`;
+
   const skeleton: ItineraryStop[] = [
     {
       id: `stop-skel-1`,
@@ -492,7 +571,7 @@ Return ONLY a JSON array of 8 to 14 real, specific places/neighborhoods in ${des
       area: stayName || destination.city,
       address: stayAddress || `${destination.city}, ${destination.country}`,
       category: 'sight',
-      notes: `Drop bags, wander your neighborhood, and kick off with ${vibeLabel}.`,
+      notes: aiReason,
       rainSafe: true,
       lat: destination.lat,
       lng: destination.lng,
@@ -502,34 +581,6 @@ Return ONLY a JSON array of 8 to 14 real, specific places/neighborhoods in ${des
         destination.lat,
         destination.lng
       ),
-    },
-    ...(dates[1]
-      ? [
-          {
-            id: `stop-skel-2`,
-            date: dates[1],
-            time: '10:00',
-            title: `${destination.city} Highlights & Local Lunch`,
-            area: destination.city,
-            category: 'food' as const,
-            notes: 'Tap "✨ AI Plan / Import" above to auto-fill specific restaurants and stops, or tap "+ Add Stop" to customize.',
-            rainSafe: true,
-            lat: destination.lat + 0.006,
-            lng: destination.lng + 0.006,
-            externalLinks: buildMapLinks(`${destination.city} top sights`, destination.countryCode),
-          },
-        ]
-      : []),
-    {
-      id: `stop-skel-flex`,
-      date: '',
-      time: 'Flexible',
-      title: `Rainy-Day Museum or Covered Market`,
-      area: destination.city,
-      category: 'sight',
-      notes: 'Keep indoor backups here in Ideas so they light up when you flip Rain Mode.',
-      rainSafe: true,
-      externalLinks: buildMapLinks(`best indoor museums markets ${destination.city}`, destination.countryCode),
     },
   ];
 
@@ -549,9 +600,9 @@ Write 2-3 concise, engaging paragraphs explaining what this place is, why locals
   const { text, sources, error } = await callGemini(prompt, { useSearch: true });
   if (!text) {
     if (error === 'NO_API_KEY') {
-      return `${title} (${area || destination.city}) is on your ${destination.city} plan. Add a GEMINI_API_KEY environment variable in Vercel to unlock live AI cultural insights and local tips.`;
+      return `${title} (${area || destination.city}) is on your ${destination.city} plan. Add GEMINI_API_KEY in Vercel → Settings → Environment Variables to unlock live AI cultural insights.`;
     }
-    return `Could not load AI local tips right now (${error?.slice(0, 100) || 'service error'}). Tap Maps to see live reviews and hours for ${title}.`;
+    return `Could not load AI local tips right now (${error?.slice(0, 120) || 'service error'}). Tap Maps to see live reviews and hours for ${title}.`;
   }
 
   if (sources.length > 0) {
@@ -633,7 +684,7 @@ USER QUESTION: ${question}`;
     if (error?.includes('429') || error?.toLowerCase().includes('quota')) {
       return `Gemini rate limit reached (429). Wait ~30 seconds and ask again!`;
     }
-    return `AI Guide hit a snag (${error?.slice(0, 120) || 'unknown error'}). Please try again in a moment.`;
+    return `AI Guide hit a snag (${error?.slice(0, 140) || 'unknown error'}). Please try again in a moment.`;
   }
 
   if (sources.length > 0) {

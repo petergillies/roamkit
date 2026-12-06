@@ -714,13 +714,13 @@ export default function TripBuilderClient() {
                 </div>
 
                 <div>
-                  <label className="pt-label">Must-Dos, Rough Notes, or Group Chat Ideas (Optional)</label>
+                  <label className="pt-label">Tell AI What Kind of Trip You Want (Prompt, Holidays, Car/Day Trips, Must-Dos)</label>
                   <textarea
                     className="pt-textarea"
                     rows={5}
                     value={brainDump}
                     onChange={(e) => setBrainDump(e.target.value)}
-                    placeholder={`Paste anything you already have in mind:\n- Day 1 evening: Ramen alley & craft beer\n- Iconic covered food market (rain-safe)\n- Birthday dinner spot on Friday night\n- Indie coffee roasters & vinyl shops`}
+                    placeholder={`Write naturally or paste a list:\n"I want to travel like a local, not touristy. What local holidays occur while I'm visiting and how should we celebrate? Throw in some beach day trips — note I will have a car."`}
                   />
                 </div>
               </>

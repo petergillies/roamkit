@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
     }
 
     let generatedStops = [];
+    let briefCard = undefined;
     let usedAi = true;
     let aiWarning: string | undefined;
 
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
         notes,
       });
       generatedStops = res.stops;
+      briefCard = res.tripBriefCard;
       usedAi = res.usedAi;
       aiWarning = res.error;
     }
@@ -60,9 +62,14 @@ export async function POST(req: NextRequest) {
       ? generatedStops
       : [...trip.itinerary, ...generatedStops];
 
+    const nextCards = briefCard
+      ? [...trip.infoCards.filter((c) => !c.id.startsWith('card-brief-')), briefCard]
+      : trip.infoCards;
+
     const saved = await saveTrip({
       ...trip,
       itinerary: nextItinerary,
+      infoCards: nextCards,
     });
 
     return NextResponse.json({

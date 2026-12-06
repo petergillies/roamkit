@@ -124,9 +124,7 @@ export async function POST(req: NextRequest) {
     const endDate = String(body.endDate || startDate);
     const brainDump = String(body.brainDump || '');
 
-    // Generate itinerary:
-    // - If autoGenerateItinerary is ON (default), generate a full tailored starter plan incorporating vibes, dates, allergies, and any rough notes!
-    // - If autoGenerateItinerary is OFF and notes were pasted, parse only the pasted notes cleanly.
+    // Generate itinerary + Local Brief & Holidays card from prompt, vibes, dates & notes
     const itineraryPromise = autoGenerateItinerary
       ? generateStarterItinerary({
           destination,
@@ -139,12 +137,16 @@ export async function POST(req: NextRequest) {
           stayAddress,
           allergies,
           notes: brainDump,
-        }).then((r) => r.stops)
+        })
       : brainDump.trim()
-      ? parseBrainDumpNotes(brainDump, destination, startDate)
-      : Promise.resolve([]);
+      ? parseBrainDumpNotes(brainDump, destination, startDate).then((stops) => ({
+          stops,
+          tripBriefCard: undefined,
+          usedAi: true,
+        }))
+      : Promise.resolve({ stops: [], tripBriefCard: undefined, usedAi: false });
 
-    const [generatedCards, starterPhrases, itinerary] = await Promise.all([
+    const [generatedCards, starterPhrases, itineraryResult] = await Promise.all([
       Promise.all(cardPromises),
       enabledModules.language
         ? generateStarterPhrases(destination, travelers.length)
@@ -152,7 +154,12 @@ export async function POST(req: NextRequest) {
       itineraryPromise,
     ]);
 
-    const infoCards: InfoCard[] = [...generatedCards, buildEmergencyCard(destination)];
+    const itinerary = itineraryResult.stops;
+    const infoCards: InfoCard[] = [
+      ...generatedCards,
+      ...(itineraryResult.tripBriefCard ? [itineraryResult.tripBriefCard] : []),
+      buildEmergencyCard(destination),
+    ];
 
     const checklist: ChecklistItem[] = [
       { id: 'chk-1', text: 'Passport & travel insurance saved offline', category: 'before', done: false },
