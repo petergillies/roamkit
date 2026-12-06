@@ -33,6 +33,7 @@ export function toPublicTrip(trip: Trip): PublicTrip {
   const { passcodeHash, ...rest } = trip;
   return {
     ...rest,
+    shortCode: trip.shortCode || deriveLegacyShortCode(trip.slug),
     hasPasscode: Boolean(passcodeHash),
   };
 }
@@ -58,7 +59,11 @@ export function signUnlockToken(slug: string, passcodeHash: string): string {
     .digest('hex');
 }
 
-export function verifyUnlockToken(slug: string, passcodeHash: string | undefined, token?: string): boolean {
+export function verifyUnlockToken(
+  slug: string,
+  passcodeHash: string | undefined,
+  token?: string
+): boolean {
   if (!passcodeHash) return true;
   if (!token) return false;
   const expected = signUnlockToken(slug, passcodeHash);
@@ -75,8 +80,31 @@ export function slugifyTitle(title: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32);
-  const suffix = crypto.randomBytes(2).toString('hex');
+  const suffix = crypto.randomBytes(3).toString('hex');
   return `${base || 'trip'}-${suffix}`;
+}
+
+/**
+ * Generates an unambiguous 6-character uppercase short code (omits 0/O/1/I/L).
+ */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateShortCode(): string {
+  const bytes = crypto.randomBytes(6);
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+function deriveLegacyShortCode(slug: string): string {
+  const hash = crypto.createHash('sha256').update(slug).digest();
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += CODE_ALPHABET[hash[i] % CODE_ALPHABET.length];
+  }
+  return out;
 }
 
 /* ---------------- Upstash Redis / Vercel KV REST Adapter ---------------- */
@@ -117,7 +145,7 @@ async function redisPipeline(commands: (string | number)[][]): Promise<void> {
 }
 
 const tripKey = (slug: string) => `roamkit:trip:${slug}`;
-const INDEX_KEY = 'roamkit:trips:index';
+const codeKey = (code: string) => `roamkit:code:${code.toUpperCase()}`;
 
 /* ---------------- Local JSON File Store (Zero-Config Dev / Fallback) ---------------- */
 
@@ -171,67 +199,13 @@ async function supabaseRequest(pathSuffix: string, init?: RequestInit) {
 
 /* ---------------- Public Storage API ---------------- */
 
+/**
+ * PRIVACY GUARANTEE:
+ * Only returns static, anonymized example demo trips for the landing page.
+ * User-created trips are NEVER listed publicly—they are only accessible via their direct link or short code.
+ */
 export async function listShowcaseTrips(): Promise<PublicTrip[]> {
-  if (useUpstashRedis()) {
-    try {
-      const slugs = await redisCommand<string[]>(['ZREVRANGE', INDEX_KEY, 0, 11]);
-      if (Array.isArray(slugs) && slugs.length > 0) {
-        const rawList = await redisCommand<(string | null)[]>([
-          'MGET',
-          ...slugs.map((s) => tripKey(s)),
-        ]);
-        const trips = (rawList || [])
-          .filter((item): item is string => typeof item === 'string')
-          .map((item) => {
-            try {
-              return JSON.parse(item) as Trip;
-            } catch {
-              return null;
-            }
-          })
-          .filter((t): t is Trip => Boolean(t && !t.passcodeHash))
-          .slice(0, 6);
-
-        // Merge with demo trips if fewer than 2 public trips exist
-        const merged = [...trips];
-        for (const demo of DEMO_TRIPS) {
-          if (merged.length < 4 && !merged.some((t) => t.slug === demo.slug)) {
-            merged.push(demo);
-          }
-        }
-        return merged.map(toPublicTrip);
-      }
-    } catch (err) {
-      console.error('Upstash listShowcaseTrips error:', err);
-    }
-    return DEMO_TRIPS.map(toPublicTrip);
-  }
-
-  if (useSupabase()) {
-    try {
-      const res = await supabaseRequest('trips?select=payload&order=updated_at.desc&limit=10');
-      if (res.ok) {
-        const rows = (await res.json()) as { payload: Trip }[];
-        const publicTrips = rows
-          .map((r) => r.payload)
-          .filter((t) => !t.passcodeHash)
-          .slice(0, 6);
-        if (publicTrips.length > 0) {
-          return publicTrips.map(toPublicTrip);
-        }
-      }
-    } catch {
-      // fall through to demo trips
-    }
-    return DEMO_TRIPS.map(toPublicTrip);
-  }
-
-  const store = await readLocalStore();
-  return Object.values(store)
-    .filter((t) => !t.passcodeHash)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 6)
-    .map(toPublicTrip);
+  return DEMO_TRIPS.map(toPublicTrip);
 }
 
 export async function getTripBySlug(slug: string): Promise<Trip | null> {
@@ -270,16 +244,79 @@ export async function getTripBySlug(slug: string): Promise<Trip | null> {
   return store[cleanSlug] || null;
 }
 
+/**
+ * Resolves a 6-character short code (case-insensitive) OR direct slug to a trip slug,
+ * without leaking any trip details.
+ */
+export async function resolveTripSlugByCode(codeOrSlug: string): Promise<string | null> {
+  const raw = codeOrSlug.trim();
+  if (!raw) return null;
+
+  const upperCode = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const lowerSlug = raw.toLowerCase();
+
+  // Check built-in demo trips first
+  const demoMatch = DEMO_TRIPS.find(
+    (d) => d.shortCode.toUpperCase() === upperCode || d.slug === lowerSlug
+  );
+  if (demoMatch) return demoMatch.slug;
+
+  if (useUpstashRedis()) {
+    try {
+      const mappedSlug = await redisCommand<string>(['GET', codeKey(upperCode)]);
+      if (mappedSlug) return mappedSlug;
+      // Also check if user pasted a slug directly
+      const direct = await redisCommand<string>(['GET', tripKey(lowerSlug)]);
+      if (direct) return lowerSlug;
+    } catch (err) {
+      console.error('Upstash resolveTripSlugByCode error:', err);
+    }
+    return null;
+  }
+
+  if (useSupabase()) {
+    try {
+      const byCode = await supabaseRequest(
+        `trips?payload->>shortCode=eq.${encodeURIComponent(upperCode)}&select=slug&limit=1`
+      );
+      if (byCode.ok) {
+        const rows = (await byCode.json()) as { slug: string }[];
+        if (rows[0]?.slug) return rows[0].slug;
+      }
+      const bySlug = await supabaseRequest(
+        `trips?slug=eq.${encodeURIComponent(lowerSlug)}&select=slug&limit=1`
+      );
+      if (bySlug.ok) {
+        const rows = (await bySlug.json()) as { slug: string }[];
+        if (rows[0]?.slug) return rows[0].slug;
+      }
+    } catch (err) {
+      console.error('Supabase resolveTripSlugByCode error:', err);
+    }
+    return null;
+  }
+
+  const store = await readLocalStore();
+  const match = Object.values(store).find(
+    (t) =>
+      (t.shortCode && t.shortCode.toUpperCase() === upperCode) ||
+      t.slug === lowerSlug
+  );
+  return match ? match.slug : null;
+}
+
 export async function saveTrip(trip: Trip): Promise<Trip> {
+  const shortCode = (trip.shortCode || generateShortCode()).toUpperCase();
   const updated: Trip = {
     ...trip,
+    shortCode,
     updatedAt: new Date().toISOString(),
   };
 
   if (useUpstashRedis()) {
     await redisPipeline([
       ['SET', tripKey(updated.slug), JSON.stringify(updated)],
-      ['ZADD', INDEX_KEY, Date.now(), updated.slug],
+      ['SET', codeKey(updated.shortCode), updated.slug],
     ]);
     return updated;
   }

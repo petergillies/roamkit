@@ -12,6 +12,7 @@ import {
   parseBrainDumpNotes,
 } from '@/lib/ai';
 import {
+  generateShortCode,
   hashPasscode,
   listShowcaseTrips,
   saveTrip,
@@ -193,6 +194,7 @@ export async function POST(req: NextRequest) {
     const newTrip: Trip = {
       id: `trip-${Date.now().toString(36)}`,
       slug,
+      shortCode: generateShortCode(),
       title,
       subtitle:
         String(body.subtitle || '').trim() ||

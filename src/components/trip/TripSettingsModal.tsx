@@ -87,8 +87,13 @@ export default function TripSettingsModal({
         <div className="pt-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {/* Share & QR */}
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              <QrCode size={14} /> Share With Crew
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <QrCode size={14} /> Share With Crew
+              </span>
+              <span className="pt-pill" style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.12em', background: 'var(--accent-yellow)', color: '#111111' }}>
+                CODE: {trip.shortCode}
+              </span>
             </div>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
               {qrUrl && (

@@ -294,7 +294,7 @@ export default function TripBuilderClient() {
         setSubmitting(false);
         return;
       }
-      router.push(`/t/${data.trip.slug}`);
+      router.push(`/t/${data.trip.slug}?created=1`);
     } catch (err) {
       console.error('Mint trip error:', err);
       setErrorMsg(

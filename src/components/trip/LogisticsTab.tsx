@@ -417,21 +417,21 @@ export default function LogisticsTab({ trip, onOpenCard, onUpdateTrip }: Logisti
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label className="pt-label">Flight Number *</label>
-                  <input className="pt-input" value={flNum} onChange={(e) => setFlNum(e.target.value)} placeholder="e.g. JQ53" required />
+                  <input className="pt-input" value={flNum} onChange={(e) => setFlNum(e.target.value)} placeholder="e.g. KE402" required />
                 </div>
                 <div>
                   <label className="pt-label">Airline</label>
-                  <input className="pt-input" value={flAirline} onChange={(e) => setFlAirline(e.target.value)} placeholder="e.g. Jetstar" />
+                  <input className="pt-input" value={flAirline} onChange={(e) => setFlAirline(e.target.value)} placeholder="e.g. Korean Air" />
                 </div>
               </div>
               <div>
                 <label className="pt-label">Passenger / Crew Label</label>
-                <input className="pt-input" value={flLabel} onChange={(e) => setFlLabel(e.target.value)} placeholder="e.g. Brisbane Crew" />
+                <input className="pt-input" value={flLabel} onChange={(e) => setFlLabel(e.target.value)} placeholder="e.g. Group A" />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label className="pt-label">Origin Airport *</label>
-                  <input className="pt-input" value={flOrigin} onChange={(e) => setFlOrigin(e.target.value)} placeholder="BNE" required />
+                  <input className="pt-input" value={flOrigin} onChange={(e) => setFlOrigin(e.target.value)} placeholder="SYD" required />
                 </div>
                 <div>
                   <label className="pt-label">Dest Airport *</label>

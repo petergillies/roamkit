@@ -12,6 +12,7 @@ import {
   Map as MapIcon,
   Moon,
   Settings,
+  Share2,
   Sparkles,
   Sun,
   Wallet,
@@ -26,6 +27,7 @@ import LogisticsTab from './LogisticsTab';
 import BudgetTab from './BudgetTab';
 import SafetyCardModal from './SafetyCardModal';
 import TripSettingsModal from './TripSettingsModal';
+import ShareTripModal from './ShareTripModal';
 
 interface LockedPreview {
   slug: string;
@@ -59,6 +61,8 @@ export default function TripAppShell({
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [activeCard, setActiveCard] = useState<InfoCard | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [justCreated, setJustCreated] = useState(false);
   const [toast, setToast] = useState<string>('');
 
   const [colorMode, setColorMode] = useState<ColorMode>(
@@ -84,10 +88,39 @@ export default function TripAppShell({
     document.documentElement.setAttribute('data-mode', colorMode);
   }, [activeTheme, colorMode]);
 
+  // Auto-open Share & Short Code modal right after minting a new trip
+  useEffect(() => {
+    if (typeof window === 'undefined' || !trip) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('created') === '1') {
+      setJustCreated(true);
+      setShowShare(true);
+      params.delete('created');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [trip]);
+
   useEffect(() => {
     if (trip) {
       try {
         localStorage.setItem(`rk_offline_${slug}`, JSON.stringify(trip));
+        // Save privately on THIS device only (never publicly listed) so user can reopen from Home
+        if (!['seoul-demo', 'kyoto-autumn'].includes(trip.slug)) {
+          const raw = localStorage.getItem('rk_recent_trips');
+          const prev = raw ? (JSON.parse(raw) as Array<{ slug: string; shortCode: string; title: string; city: string; theme: ThemePreset }>) : [];
+          const next = [
+            {
+              slug: trip.slug,
+              shortCode: trip.shortCode,
+              title: trip.title,
+              city: trip.destination.city,
+              theme: trip.theme,
+            },
+            ...prev.filter((item) => item.slug !== trip.slug),
+          ].slice(0, 8);
+          localStorage.setItem('rk_recent_trips', JSON.stringify(next));
+        }
       } catch {
         // ignore quota errors
       }
@@ -306,11 +339,23 @@ export default function TripAppShell({
               </h1>
             </div>
             <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: 2 }}>
-              {trip.destination.city} • {trip.destination.countryCode}
+              {trip.destination.city} • CODE: <span style={{ fontFamily: 'var(--font-mono)' }}>{trip.shortCode}</span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setJustCreated(false);
+                setShowShare(true);
+              }}
+              className="pt-btn pt-btn-icon pt-btn-pink"
+              title="Share Link, Short Code & QR"
+              aria-label="Share Trip"
+            >
+              <Share2 size={16} strokeWidth={2.8} />
+            </button>
             <button
               type="button"
               onClick={() => setColorMode((m) => (m === 'light' ? 'dark' : 'light'))}
@@ -324,8 +369,8 @@ export default function TripAppShell({
               type="button"
               onClick={() => setShowSettings(true)}
               className="pt-btn pt-btn-icon pt-btn-lime"
-              title="Share, Theme & Settings"
-              aria-label="Share and Customize Trip"
+              title="Theme & Settings"
+              aria-label="Customize Trip"
             >
               <Settings size={16} strokeWidth={2.8} />
             </button>
@@ -426,6 +471,19 @@ export default function TripAppShell({
             card={activeCard}
             localLanguageCode={trip.destination.localLanguageCode}
             onClose={() => setActiveCard(null)}
+          />
+        )}
+
+        {/* Dedicated Share, Short Code & QR Modal */}
+        {showShare && (
+          <ShareTripModal
+            trip={trip}
+            justCreated={justCreated}
+            onUpdatePasscode={(newPasscode) => handleUpdateTrip({ newPasscode })}
+            onClose={() => {
+              setShowShare(false);
+              setJustCreated(false);
+            }}
           />
         )}
 

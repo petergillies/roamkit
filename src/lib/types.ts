@@ -96,10 +96,10 @@ export interface StayInfo {
 
 export interface FlightInfo {
   id: string;
-  travelerLabel: string; // e.g. "Brisbane Crew", "Alex"
+  travelerLabel: string; // e.g. "Group A", "Alex"
   airline: string;
-  flightNumber: string; // e.g. "JQ53"
-  originCode: string; // e.g. "BNE"
+  flightNumber: string; // e.g. "KE402"
+  originCode: string; // e.g. "SYD"
   originCity: string;
   destCode: string; // e.g. "ICN"
   destCity: string;
@@ -156,6 +156,7 @@ export interface EnabledModules {
 export interface Trip {
   id: string;
   slug: string;
+  shortCode: string; // 6-char unambiguous lookup code e.g. "K7M9P2"
   title: string;
   subtitle?: string;
   theme: ThemePreset;
