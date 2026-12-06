@@ -356,7 +356,7 @@ export default function TripBuilderClient() {
                     className="pt-input"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder={`e.g. ${destination.city} 2026, 40th Birthday Crew`}
+                    placeholder={`e.g. ${destination.city} Getaway, Summer Road Trip`}
                   />
                 </div>
 
@@ -877,75 +877,84 @@ export default function TripBuilderClient() {
 
           {/* Right: Live Phone Preview */}
           <aside className="pt-phone-preview" aria-label="Live phone preview">
-            <div
-              style={{
-                padding: '12px 16px',
-                background: 'var(--bg-nav)',
-                borderBottom: 'var(--border-width) solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div>
-                <div className="pt-heading" style={{ fontSize: 15 }}>{previewTitle}</div>
-                <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  {destination.city} • {destination.countryCode}
+            <div className="pt-phone-header">
+              <div style={{ minWidth: 0 }}>
+                <div
+                  className="pt-heading"
+                  style={{ fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {previewTitle}
+                </div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 2 }}>
+                  {destination.city} · {destination.countryCode}
                 </div>
               </div>
               <span className="pt-pill">{theme}</span>
             </div>
 
-            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="pt-card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)' }}>LIVE PREVIEW</div>
-                  <div className="pt-heading" style={{ fontSize: 18, marginTop: 2 }}>
-                    {destination.city} Awaits
+            <div className="pt-phone-body">
+              <div className="pt-phone-stat" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.08em' }}>
+                    LIVE PREVIEW
                   </div>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  <div className="pt-heading" style={{ fontSize: 17, marginTop: 2 }}>
+                    {destination.city}
+                  </div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginTop: 3 }}>
                     {startDate} → {endDate}
                   </div>
                 </div>
-                <div className="pt-card accent-pink" style={{ padding: '8px 10px', textAlign: 'center' }}>
-                  <div style={{ fontSize: 18, fontWeight: 900, lineHeight: 1 }}>30</div>
-                  <div style={{ fontSize: 8, fontWeight: 900 }}>DAYS</div>
+                <div
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    background: 'var(--accent-primary)',
+                    color: 'var(--text-on-accent)',
+                    textAlign: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <div style={{ fontSize: 16, fontWeight: 900, lineHeight: 1 }}>
+                    {Math.max(1, Object.values(enabledModules).filter(Boolean).length)}
+                  </div>
+                  <div style={{ fontSize: 8, fontWeight: 800, marginTop: 2, letterSpacing: '0.06em' }}>TOOLS</div>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div className="pt-card accent-lime" style={{ padding: 12, textAlign: 'center' }}>
-                  <div style={{ fontSize: 20 }}>🚕</div>
-                  <div style={{ fontSize: 10, fontWeight: 900, marginTop: 4 }}>TAXI CARD</div>
-                  <div style={{ fontSize: 9, fontWeight: 700, opacity: 0.75, marginTop: 2 }}>
-                    {stayName || destination.localLanguageName}
-                  </div>
+              <div className="pt-phone-stats">
+                <div className="pt-phone-stat">
+                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    Base Stay
+                  </span>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {stayName || destination.city}
+                  </span>
                 </div>
-                <div className="pt-card accent-pink" style={{ padding: 12, textAlign: 'center' }}>
-                  <div style={{ fontSize: 20 }}>{allergies.length > 0 ? '⚠️' : '🆘'}</div>
-                  <div style={{ fontSize: 10, fontWeight: 900, marginTop: 4 }}>
-                    {allergies[0] ? allergies[0].split('/')[0].slice(0, 12) : 'EMERGENCY'}
-                  </div>
-                  <div style={{ fontSize: 9, fontWeight: 700, opacity: 0.75, marginTop: 2 }}>
-                    {destination.localLanguageName}
-                  </div>
+                <div className="pt-phone-stat">
+                  <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    {allergies.length > 0 ? 'Dietary Note' : 'Local Info'}
+                  </span>
+                  <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {allergies[0] ? allergies[0].split('/')[0].trim() : destination.localLanguageName}
+                  </span>
                 </div>
               </div>
 
-              <div className="pt-card" style={{ padding: 12 }}>
-                <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  {autoGenerateItinerary ? `✨ AUTO-PLAN (${pace.toUpperCase()})` : 'MANUAL PLAN'}
+              <div className="pt-phone-stat" style={{ padding: '12px 14px', gap: 8 }}>
+                <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                  {autoGenerateItinerary ? `Starter Plan · ${pace}` : 'Custom Plan'}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                  {(vibes.length > 0 ? vibes.slice(0, 3) : ['Custom Stops']).map((v) => (
+                  {(vibes.length > 0 ? vibes.slice(0, 3) : ['Flexible Stops']).map((v) => (
                     <span key={v} className="pt-pill">{v.split('&')[0].trim()}</span>
                   ))}
                 </div>
               </div>
 
-              <div className="pt-card" style={{ padding: 12 }}>
-                <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  ACTIVE MODULES ({Object.values(enabledModules).filter(Boolean).length})
+              <div className="pt-phone-stat" style={{ padding: '12px 14px', gap: 8 }}>
+                <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                  Included Sections
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                   {enabledModules.itinerary && <span className="pt-pill">Plan</span>}

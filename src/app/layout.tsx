@@ -29,9 +29,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'RoamKit — Bespoke Travel Companion Generator',
+  title: 'RoamKit — Simple, Private Trip Planner',
   description:
-    'Punch in your destination, stay, rough itinerary, and preferences to mint a zero-signup, themed pocket travel app for your trip crew.',
+    'Keep your itinerary, maps, travel notes, and shared expenses in one clean mobile guide—ready offline, no account required.',
   icons: {
     icon: '/icon.svg',
     apple: '/icon.svg',
