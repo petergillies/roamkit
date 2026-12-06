@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, Dices, Plus, Receipt, Trash2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, Dices, Pencil, Plus, Receipt, Trash2, X } from 'lucide-react';
 import { ExpenseItem, PublicTrip } from '@/lib/types';
 import { computeBalances, formatMoney } from '@/lib/finance';
 import { getCurrencyForCountry } from '@/lib/countryMeta';
@@ -14,10 +14,12 @@ interface BudgetTabProps {
 
 export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
   const [showWheel, setShowWheel] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  // Add Expense form
+  // Add / Edit Expense form
   const [title, setTitle] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState(trip.homeCurrency);
   const [paidBy, setPaidBy] = useState(trip.travelers[0]?.name || 'Me');
@@ -74,20 +76,64 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
     );
   };
 
-  const handleAddExpense = async (e: React.FormEvent) => {
+  const openAddModal = () => {
+    setEditingId(null);
+    setTitle('');
+    setDate(new Date().toISOString().slice(0, 10));
+    setAmount('');
+    setCurrency(trip.homeCurrency);
+    setPaidBy(trip.travelers[0]?.name || 'Me');
+    setSplitAmong(trip.travelers.map((t) => t.name));
+    setIsSettlement(false);
+    setShowEditor(true);
+  };
+
+  const openEditModal = (expense: ExpenseItem) => {
+    setEditingId(expense.id);
+    setTitle(expense.title);
+    setDate(expense.date || new Date().toISOString().slice(0, 10));
+    if (expense.originalAmount && expense.originalCurrency) {
+      setAmount(String(expense.originalAmount));
+      setCurrency(expense.originalCurrency);
+    } else {
+      setAmount(String(expense.amount));
+      setCurrency(trip.homeCurrency);
+    }
+    setPaidBy(expense.paidBy || trip.travelers[0]?.name || 'Me');
+    setSplitAmong(
+      expense.splitAmong && expense.splitAmong.length > 0
+        ? expense.splitAmong
+        : trip.travelers.map((t) => t.name)
+    );
+    setIsSettlement(Boolean(expense.isSettlement));
+    setShowEditor(true);
+  };
+
+  const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     const numeric = parseFloat(amount);
     if (!title.trim() || isNaN(numeric) || numeric <= 0) return;
 
-    const convertedAmount =
-      currency === localCurrency && hasForeignCurrency
-        ? Math.round(numeric * localToHomeRate * 100) / 100
-        : numeric;
+    const existing = editingId ? trip.expenses.find((item) => item.id === editingId) : undefined;
+
+    let convertedAmount = numeric;
+    if (currency === localCurrency && hasForeignCurrency) {
+      convertedAmount = Math.round(numeric * localToHomeRate * 100) / 100;
+    } else if (
+      currency !== trip.homeCurrency &&
+      existing?.originalCurrency === currency &&
+      existing.originalAmount &&
+      existing.originalAmount > 0
+    ) {
+      // Preserve historical conversion ratio if editing an expense in a third currency
+      const ratio = existing.amount / existing.originalAmount;
+      convertedAmount = Math.round(numeric * ratio * 100) / 100;
+    }
 
     const item: ExpenseItem = {
-      id: `exp-${Date.now().toString(36)}`,
+      id: existing?.id || `exp-${Date.now().toString(36)}`,
       title: title.trim(),
-      date: new Date().toISOString().slice(0, 10),
+      date: date || new Date().toISOString().slice(0, 10),
       paidBy,
       amount: convertedAmount,
       originalAmount: currency !== trip.homeCurrency ? numeric : undefined,
@@ -96,15 +142,21 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
       isSettlement,
     };
 
-    await onSaveExpenses([item, ...trip.expenses]);
-    setTitle('');
-    setAmount('');
-    setIsSettlement(false);
-    setShowAdd(false);
+    const nextExpenses = existing
+      ? trip.expenses.map((ex) => (ex.id === existing.id ? item : ex))
+      : [item, ...trip.expenses];
+
+    await onSaveExpenses(nextExpenses);
+    setEditingId(null);
+    setShowEditor(false);
   };
 
   const handleDeleteExpense = async (id: string) => {
     await onSaveExpenses(trip.expenses.filter((e) => e.id !== id));
+    if (editingId === id) {
+      setEditingId(null);
+      setShowEditor(false);
+    }
   };
 
   return (
@@ -119,7 +171,7 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
             {formatMoney(totalSpent, trip.homeCurrency)}
           </div>
         </div>
-        <button type="button" onClick={() => setShowAdd(true)} className="pt-btn pt-btn-pink">
+        <button type="button" onClick={openAddModal} className="pt-btn pt-btn-pink">
           <Plus size={15} strokeWidth={3} /> Log Spend
         </button>
       </div>
@@ -296,20 +348,40 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
 
       {/* Ledger Feed */}
       <section>
-        <h3 className="pt-section-label">Expense Feed ({sortedExpenses.length})</h3>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <h3 className="pt-section-label" style={{ margin: 0 }}>
+            Expense Feed ({sortedExpenses.length})
+          </h3>
+          {sortedExpenses.length > 0 && (
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+              Tap an entry to edit
+            </span>
+          )}
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {sortedExpenses.length > 0 ? (
             sortedExpenses.map((e) => (
               <div
                 key={e.id}
-                className="pt-card"
+                role="button"
+                tabIndex={0}
+                onClick={() => openEditModal(e)}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    openEditModal(e);
+                  }
+                }}
+                className="pt-card interactive"
                 style={{
                   padding: 14,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
+                  cursor: 'pointer',
                 }}
+                aria-label={`Edit ${e.title}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                   <div
@@ -340,15 +412,20 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                   <span style={{ fontSize: 14, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
                     {formatMoney(e.amount, trip.homeCurrency)}
                   </span>
+                  <Pencil size={13} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                   <button
                     type="button"
-                    onClick={() => handleDeleteExpense(e.id)}
-                    style={{ border: 'none', background: 'none', color: 'var(--text-muted)' }}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      handleDeleteExpense(e.id);
+                    }}
+                    style={{ border: 'none', background: 'none', color: 'var(--text-muted)', padding: 4 }}
                     aria-label="Delete expense"
+                    title="Delete expense"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -363,15 +440,32 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
         </div>
       </section>
 
-      {/* Add Expense Modal */}
-      {showAdd && (
-        <div className="pt-modal-backdrop" onClick={() => setShowAdd(false)} role="dialog" aria-modal="true">
-          <form className="pt-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleAddExpense}>
+      {/* Add / Edit Expense Modal */}
+      {showEditor && (
+        <div
+          className="pt-modal-backdrop"
+          onClick={() => {
+            setShowEditor(false);
+            setEditingId(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <form className="pt-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveExpense}>
             <div className="pt-modal-header" style={{ background: 'var(--accent-pink)', color: 'var(--text-on-accent)' }}>
               <h3 className="pt-heading" style={{ fontSize: 18, color: 'inherit' }}>
-                Log Group Spend
+                {editingId ? 'Edit Expense' : 'Log Group Spend'}
               </h3>
-              <button type="button" onClick={() => setShowAdd(false)} className="pt-btn pt-btn-icon" style={{ background: '#fff', color: '#111' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEditor(false);
+                  setEditingId(null);
+                }}
+                className="pt-btn pt-btn-icon"
+                style={{ background: '#fff', color: '#111' }}
+                aria-label="Close modal"
+              >
                 <X size={18} />
               </button>
             </div>
@@ -382,12 +476,12 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                   className="pt-input"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. BBQ Dinner, Taxi to Hotel"
+                  placeholder="e.g. Dinner, Taxi to Hotel"
                   required
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 10 }}>
                 <div>
                   <label className="pt-label">Amount *</label>
                   <input
@@ -410,19 +504,36 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                         {localCurrency} (Local)
                       </option>
                     )}
+                    {currency !== trip.homeCurrency && currency !== localCurrency && (
+                      <option value={currency}>{currency}</option>
+                    )}
                   </select>
                 </div>
               </div>
 
-              <div>
-                <label className="pt-label">Paid By</label>
-                <select className="pt-select" value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-                  {trip.travelers.map((t) => (
-                    <option key={t.id} value={t.name}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="pt-label">Date</label>
+                  <input
+                    type="date"
+                    className="pt-input"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="pt-label">Paid By</label>
+                  <select className="pt-select" value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+                    {trip.travelers.map((t) => (
+                      <option key={t.id} value={t.name}>
+                        {t.name}
+                      </option>
+                    ))}
+                    {!trip.travelers.some((t) => t.name === paidBy) && paidBy && (
+                      <option value={paidBy}>{paidBy}</option>
+                    )}
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -454,9 +565,19 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                 This is a reimbursement / settlement payment
               </label>
             </div>
-            <div className="pt-modal-footer">
-              <button type="submit" className="pt-btn pt-btn-primary" style={{ width: '100%' }}>
-                Save Expense
+            <div className="pt-modal-footer" style={{ display: 'flex', gap: 8 }}>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteExpense(editingId)}
+                  className="pt-btn"
+                  style={{ color: 'var(--accent-red)' }}
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+              )}
+              <button type="submit" className="pt-btn pt-btn-primary" style={{ flex: 1 }}>
+                {editingId ? 'Save Changes' : 'Save Expense'}
               </button>
             </div>
           </form>

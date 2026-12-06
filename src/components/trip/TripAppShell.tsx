@@ -12,7 +12,6 @@ import {
   Map as MapIcon,
   Moon,
   Settings,
-  Share2,
   Sparkles,
   Sun,
   Wallet,
@@ -27,7 +26,6 @@ import LogisticsTab from './LogisticsTab';
 import BudgetTab from './BudgetTab';
 import SafetyCardModal from './SafetyCardModal';
 import TripSettingsModal from './TripSettingsModal';
-import ShareTripModal from './ShareTripModal';
 
 interface LockedPreview {
   slug: string;
@@ -61,7 +59,6 @@ export default function TripAppShell({
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [activeCard, setActiveCard] = useState<InfoCard | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [showShare, setShowShare] = useState(false);
   const [justCreated, setJustCreated] = useState(false);
   const [toast, setToast] = useState<string>('');
 
@@ -88,13 +85,13 @@ export default function TripAppShell({
     document.documentElement.setAttribute('data-mode', colorMode);
   }, [activeTheme, colorMode]);
 
-  // Auto-open Share & Short Code modal right after minting a new trip
+  // Auto-open Share & Settings modal right after creating a new trip
   useEffect(() => {
     if (typeof window === 'undefined' || !trip) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('created') === '1') {
       setJustCreated(true);
-      setShowShare(true);
+      setShowSettings(true);
       params.delete('created');
       const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
       window.history.replaceState({}, '', nextUrl);
@@ -346,18 +343,6 @@ export default function TripAppShell({
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
               type="button"
-              onClick={() => {
-                setJustCreated(false);
-                setShowShare(true);
-              }}
-              className="pt-btn pt-btn-icon pt-btn-pink"
-              title="Share Link, Short Code & QR"
-              aria-label="Share Trip"
-            >
-              <Share2 size={16} strokeWidth={2.8} />
-            </button>
-            <button
-              type="button"
               onClick={() => setColorMode((m) => (m === 'light' ? 'dark' : 'light'))}
               className={`pt-btn pt-btn-icon ${colorMode === 'light' ? 'pt-btn-blue' : 'pt-btn-yellow'}`}
               title="Toggle Light/Dark mode"
@@ -367,10 +352,13 @@ export default function TripAppShell({
             </button>
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                setJustCreated(false);
+                setShowSettings(true);
+              }}
               className="pt-btn pt-btn-icon pt-btn-lime"
-              title="Theme & Settings"
-              aria-label="Customize Trip"
+              title="Share & Settings"
+              aria-label="Share and settings"
             >
               <Settings size={16} strokeWidth={2.8} />
             </button>
@@ -474,25 +462,16 @@ export default function TripAppShell({
           />
         )}
 
-        {/* Dedicated Share, Short Code & QR Modal */}
-        {showShare && (
-          <ShareTripModal
-            trip={trip}
-            justCreated={justCreated}
-            onUpdatePasscode={(newPasscode) => handleUpdateTrip({ newPasscode })}
-            onClose={() => {
-              setShowShare(false);
-              setJustCreated(false);
-            }}
-          />
-        )}
-
-        {/* Share, QR & Live Theme Switcher Modal */}
+        {/* Unified Share & Settings Modal */}
         {showSettings && (
           <TripSettingsModal
             trip={trip}
+            justCreated={justCreated}
             onUpdateTrip={handleUpdateTrip}
-            onClose={() => setShowSettings(false)}
+            onClose={() => {
+              setShowSettings(false);
+              setJustCreated(false);
+            }}
           />
         )}
       </div>
