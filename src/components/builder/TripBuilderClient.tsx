@@ -759,12 +759,12 @@ export default function TripBuilderClient() {
             {step === 4 && (
               <>
                 <div>
-                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 4 of 4 • Theme &amp; Launch</span>
+                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 4 of 4 · Theme &amp; Launch</span>
                   <h1 className="pt-heading" style={{ fontSize: 28 }}>
-                    Pick Your Vibe &amp; Mint App
+                    Choose a Theme &amp; Finish
                   </h1>
                   <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                    Choose a visual theme (you can switch anytime) and an optional passcode to keep your stay address private for your crew.
+                    Pick a style you like (you can switch anytime) and add an optional passcode for extra privacy.
                   </p>
                 </div>
 

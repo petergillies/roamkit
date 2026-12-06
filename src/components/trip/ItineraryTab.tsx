@@ -785,7 +785,7 @@ export default function ItineraryTab({
                       rows={3}
                       value={aiNotes}
                       onChange={(e) => setAiNotes(e.target.value)}
-                      placeholder="e.g. 40th birthday dinner Saturday night, great craft beer spots, avoid tourist traps..."
+                      placeholder="e.g. Local food markets, scenic day trips, great coffee spots, avoid tourist traps..."
                     />
                   </div>
                 </>
