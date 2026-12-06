@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowRight, Dices, Plus, Receipt, Trash2, X } from 'lucide-react';
 import { ExpenseItem, PublicTrip } from '@/lib/types';
 import { computeBalances, formatMoney } from '@/lib/finance';
+import { getCurrencyForCountry } from '@/lib/countryMeta';
 import WhoPaysMiniGame from './WhoPaysMiniGame';
 
 interface BudgetTabProps {
@@ -24,20 +25,27 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
   const [isSettlement, setIsSettlement] = useState(false);
   const [localToHomeRate, setLocalToHomeRate] = useState<number>(1);
 
-  const hasForeignCurrency =
-    trip.destination.localCurrency && trip.destination.localCurrency !== trip.homeCurrency;
+  const mappedCurrency = getCurrencyForCountry(trip.destination.countryCode);
+  const localCurrency =
+    (!trip.destination.localCurrency || trip.destination.localCurrency === 'USD') &&
+    mappedCurrency &&
+    mappedCurrency !== 'USD'
+      ? mappedCurrency
+      : trip.destination.localCurrency || mappedCurrency || 'USD';
+
+  const hasForeignCurrency = localCurrency !== trip.homeCurrency;
 
   useEffect(() => {
     if (!hasForeignCurrency) return;
     fetch(
-      `/api/rates?from=${encodeURIComponent(trip.destination.localCurrency)}&to=${encodeURIComponent(trip.homeCurrency)}`
+      `/api/rates?from=${encodeURIComponent(localCurrency)}&to=${encodeURIComponent(trip.homeCurrency)}`
     )
       .then((r) => r.json())
       .then((d) => {
         if (typeof d.rate === 'number' && d.rate > 0) setLocalToHomeRate(d.rate);
       })
       .catch(() => {});
-  }, [hasForeignCurrency, trip.destination.localCurrency, trip.homeCurrency]);
+  }, [hasForeignCurrency, localCurrency, trip.homeCurrency]);
 
   const { balances, totalSpent, settlements } = useMemo(
     () => computeBalances(trip.travelers, trip.expenses),
@@ -72,7 +80,7 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
     if (!title.trim() || isNaN(numeric) || numeric <= 0) return;
 
     const convertedAmount =
-      currency === trip.destination.localCurrency && hasForeignCurrency
+      currency === localCurrency && hasForeignCurrency
         ? Math.round(numeric * localToHomeRate * 100) / 100
         : numeric;
 
@@ -398,8 +406,8 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                   <select className="pt-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
                     <option value={trip.homeCurrency}>{trip.homeCurrency} (Home)</option>
                     {hasForeignCurrency && (
-                      <option value={trip.destination.localCurrency}>
-                        {trip.destination.localCurrency} (Local)
+                      <option value={localCurrency}>
+                        {localCurrency} (Local)
                       </option>
                     )}
                   </select>

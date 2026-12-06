@@ -18,6 +18,17 @@ const FALLBACK_VS_USD: Record<string, number> = {
   CNY: 7.25,
   TWD: 32.3,
   CHF: 0.88,
+  FJD: 2.26,
+  HKD: 7.78,
+  INR: 84.5,
+  MYR: 4.45,
+  PHP: 58.2,
+  ZAR: 18.1,
+  AED: 3.67,
+  XPF: 110,
+  VUV: 119,
+  WST: 2.75,
+  PGK: 3.95,
 };
 
 export async function GET(req: NextRequest) {
@@ -25,7 +36,14 @@ export async function GET(req: NextRequest) {
   const to = (req.nextUrl.searchParams.get('to') || 'USD').toUpperCase();
 
   if (from === to) {
-    return NextResponse.json({ from, to, rate: 1, source: 'identity' });
+    return NextResponse.json({
+      from,
+      to,
+      rate: 1,
+      source: 'identity',
+      provider: 'Same currency',
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   try {
@@ -36,7 +54,22 @@ export async function GET(req: NextRequest) {
       const data = await res.json();
       const rate = data?.rates?.[to];
       if (typeof rate === 'number' && rate > 0) {
-        return NextResponse.json({ from, to, rate, source: 'live' });
+        const updatedAt =
+          typeof data.time_last_update_unix === 'number'
+            ? new Date(data.time_last_update_unix * 1000).toISOString()
+            : typeof data.time_last_update_utc === 'string'
+            ? new Date(data.time_last_update_utc).toISOString()
+            : new Date().toISOString();
+
+        return NextResponse.json({
+          from,
+          to,
+          rate,
+          source: 'live',
+          provider: 'ExchangeRate-API',
+          updatedAt,
+          fetchedAt: new Date().toISOString(),
+        });
       }
     }
   } catch {
@@ -50,5 +83,8 @@ export async function GET(req: NextRequest) {
     to,
     rate: toUsd / fromUsd,
     source: 'estimated',
+    provider: 'Offline estimate',
+    updatedAt: null,
+    fetchedAt: new Date().toISOString(),
   });
 }

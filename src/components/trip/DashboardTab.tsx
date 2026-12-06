@@ -14,6 +14,52 @@ import {
 } from 'lucide-react';
 import { InfoCard, PublicTrip, WeatherDay } from '@/lib/types';
 import { OTHER_CURRENCIES, POPULAR_CURRENCIES } from '@/lib/currencies';
+import { getCurrencyForCountry } from '@/lib/countryMeta';
+
+interface RateMeta {
+  rate: number;
+  source: 'live' | 'estimated' | 'identity';
+  provider: string;
+  updatedAt: string | null;
+}
+
+const KNOWN_CURRENCY_CODES = new Set([
+  ...POPULAR_CURRENCIES.map((c) => c.code),
+  ...OTHER_CURRENCIES.map((c) => c.code),
+]);
+
+function resolveTripLocalCurrency(trip: PublicTrip): string {
+  const mapped = getCurrencyForCountry(trip.destination.countryCode);
+  const stored = (trip.destination.localCurrency || '').toUpperCase();
+  // Auto-correct older trips that fell back to USD when the country has a known non-USD currency (e.g. Fiji -> FJD)
+  if ((!stored || stored === 'USD') && mapped && mapped !== 'USD') {
+    return mapped;
+  }
+  return stored || mapped || 'USD';
+}
+
+function formatUnitRate(val: number): string {
+  if (val >= 100) return Math.round(val).toLocaleString();
+  if (val >= 1) return val.toFixed(2);
+  if (val >= 0.01) return val.toFixed(3);
+  return val.toFixed(4);
+}
+
+function formatRateTime(iso: string | null): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
 
 interface DashboardTabProps {
   trip: PublicTrip;
@@ -31,26 +77,42 @@ export default function DashboardTab({
   const [now, setNow] = useState<Date>(() => new Date());
   const weatherStripRef = useRef<HTMLDivElement>(null);
 
-  // Quick Currency Converter state (user can pick ANY currency; preference remembered on device)
-  const localCurrency = trip.destination.localCurrency || 'USD';
+  // Pocket Currency Converter state (both currencies selectable; preferences remembered on device)
+  const resolvedDefaultLocal = resolveTripLocalCurrency(trip);
+  const [localCurrency, setLocalCurrency] = useState<string>(resolvedDefaultLocal);
   const [userCurrency, setUserCurrency] = useState<string>(() => trip.homeCurrency || 'AUD');
-  const [rate, setRate] = useState<number | null>(null);
+  const [rateMeta, setRateMeta] = useState<RateMeta | null>(null);
   const [amountInput, setAmountInput] = useState<string>(() =>
-    ['KRW', 'JPY', 'VND', 'IDR'].includes(localCurrency) ? '10000' : '50'
+    ['KRW', 'JPY', 'VND', 'IDR'].includes(resolvedDefaultLocal) ? '10000' : '50'
   );
   const [flipped, setFlipped] = useState(false);
 
-  // Hydrate user's saved preferred currency from localStorage
+  // Hydrate saved home currency & per-trip local currency override from localStorage
   useEffect(() => {
     try {
-      const saved = localStorage.getItem('rk_preferred_currency');
-      if (saved && saved.length === 3) {
-        setUserCurrency(saved);
+      const savedHome = localStorage.getItem('rk_preferred_currency');
+      if (savedHome && savedHome.length === 3) {
+        setUserCurrency(savedHome);
+      }
+      const savedLocal = localStorage.getItem(`rk_local_currency_${trip.slug}`);
+      if (savedLocal && savedLocal.length === 3) {
+        setLocalCurrency(savedLocal);
+      } else {
+        setLocalCurrency(resolveTripLocalCurrency(trip));
       }
     } catch {
       // ignore
     }
-  }, []);
+  }, [trip]);
+
+  const handleSelectLocalCurrency = (nextCode: string) => {
+    setLocalCurrency(nextCode);
+    try {
+      localStorage.setItem(`rk_local_currency_${trip.slug}`, nextCode);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSelectUserCurrency = (nextCode: string) => {
     setUserCurrency(nextCode);
@@ -78,30 +140,57 @@ export default function DashboardTab({
 
   useEffect(() => {
     if (localCurrency === userCurrency) {
-      setRate(1);
+      setRateMeta({
+        rate: 1,
+        source: 'identity',
+        provider: 'Same currency',
+        updatedAt: null,
+      });
       return;
     }
 
-    const cacheKey = `rk_rate_${localCurrency}_${userCurrency}`;
-    const cached = typeof window !== 'undefined' ? localStorage.getItem(cacheKey) : null;
-    if (cached) {
-      const parsed = parseFloat(cached);
-      if (!isNaN(parsed)) setRate(parsed);
+    const cacheKey = `rk_rate_v2_${localCurrency}_${userCurrency}`;
+    const cachedRaw = typeof window !== 'undefined' ? localStorage.getItem(cacheKey) : null;
+    if (cachedRaw) {
+      try {
+        const parsed = JSON.parse(cachedRaw) as RateMeta;
+        if (typeof parsed.rate === 'number' && parsed.rate > 0) {
+          setRateMeta(parsed);
+        }
+      } catch {
+        setRateMeta(null);
+      }
     } else {
-      setRate(null);
+      setRateMeta(null);
     }
 
+    let cancelled = false;
     fetch(
       `/api/rates?from=${encodeURIComponent(localCurrency)}&to=${encodeURIComponent(userCurrency)}`
     )
       .then((r) => r.json())
       .then((d) => {
+        if (cancelled) return;
         if (typeof d.rate === 'number' && d.rate > 0) {
-          setRate(d.rate);
-          localStorage.setItem(cacheKey, String(d.rate));
+          const nextMeta: RateMeta = {
+            rate: d.rate,
+            source: d.source === 'live' ? 'live' : d.source === 'identity' ? 'identity' : 'estimated',
+            provider: typeof d.provider === 'string' ? d.provider : d.source === 'live' ? 'ExchangeRate-API' : 'Offline estimate',
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : null,
+          };
+          setRateMeta(nextMeta);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(nextMeta));
+          } catch {
+            // ignore
+          }
         }
       })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [localCurrency, userCurrency]);
 
   const tripTiming = useMemo(() => {
@@ -149,10 +238,10 @@ export default function DashboardTab({
 
   const convertedValue = useMemo(() => {
     const num = parseFloat(amountInput);
-    if (isNaN(num) || !rate) return '—';
-    const out = flipped ? num / rate : num * rate;
+    if (isNaN(num) || !rateMeta?.rate) return '—';
+    const out = flipped ? num / rateMeta.rate : num * rateMeta.rate;
     return out >= 100 ? Math.round(out).toLocaleString() : out.toFixed(2);
-  }, [amountInput, rate, flipped]);
+  }, [amountInput, rateMeta, flipped]);
 
   const scrollWeather = (delta: number) => {
     weatherStripRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
@@ -356,96 +445,160 @@ export default function DashboardTab({
         </section>
       )}
 
-      {/* Pocket Currency Converter with full Home Currency Dropdown */}
-      <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
-          <h3 className="pt-section-label" style={{ margin: 0 }}>
-            Pocket Currency Converter
-          </h3>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10, fontWeight: 800, color: 'var(--text-muted)' }}>
-            <span>YOUR CURRENCY:</span>
-            <select
-              value={userCurrency}
-              onChange={(e) => handleSelectUserCurrency(e.target.value)}
-              className="pt-select"
-              aria-label="Select your home currency"
-              style={{
-                width: 'auto',
-                padding: '4px 8px',
-                fontSize: 11,
-                fontWeight: 800,
-                borderRadius: 8,
-              }}
-            >
-              <optgroup label="Most Common">
-                {POPULAR_CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="All Currencies">
-                {OTHER_CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
-        </div>
+      {/* Pocket Currency Converter (both local & home currencies selectable + discreet rate source) */}
+      {(() => {
+        const fromCode = flipped ? userCurrency : localCurrency;
+        const toCode = flipped ? localCurrency : userCurrency;
+        const handleFromChange = (code: string) =>
+          flipped ? handleSelectUserCurrency(code) : handleSelectLocalCurrency(code);
+        const handleToChange = (code: string) =>
+          flipped ? handleSelectLocalCurrency(code) : handleSelectUserCurrency(code);
+        const unitRate = rateMeta?.rate
+          ? flipped
+            ? 1 / rateMeta.rate
+            : rateMeta.rate
+          : null;
+        const formattedUpdated = formatRateTime(rateMeta?.updatedAt || null);
 
-        <div className="pt-card" style={{ padding: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
-                {flipped ? userCurrency : localCurrency}
+        const renderCurrencyOptions = (selectedCode: string) => (
+          <>
+            {!KNOWN_CURRENCY_CODES.has(selectedCode) && (
+              <option value={selectedCode}>{selectedCode}</option>
+            )}
+            <optgroup label="Most Common">
+              {POPULAR_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} — {c.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="All Currencies">
+              {OTHER_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} — {c.name}
+                </option>
+              ))}
+            </optgroup>
+          </>
+        );
+
+        return (
+          <section>
+            <h3 className="pt-section-label">Currency Converter</h3>
+
+            <div className="pt-card" style={{ padding: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <select
+                    value={fromCode}
+                    onChange={(e) => handleFromChange(e.target.value)}
+                    className="pt-select"
+                    aria-label="Source currency"
+                    style={{
+                      minHeight: 30,
+                      padding: '4px 8px',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      borderRadius: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    {renderCurrencyOptions(fromCode)}
+                  </select>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    className="pt-input"
+                    style={{ height: 44, padding: '0 12px', fontSize: 16, fontWeight: 800 }}
+                    aria-label="Amount to convert"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setFlipped((f) => !f)}
+                  className="pt-btn pt-btn-yellow pt-btn-icon"
+                  style={{ height: 44, width: 40, minHeight: 44 }}
+                  title="Swap currencies"
+                  aria-label="Swap conversion direction"
+                >
+                  <ArrowLeftRight size={16} strokeWidth={2.8} />
+                </button>
+
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <select
+                    value={toCode}
+                    onChange={(e) => handleToChange(e.target.value)}
+                    className="pt-select"
+                    aria-label="Target currency"
+                    style={{
+                      minHeight: 30,
+                      padding: '4px 8px',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      borderRadius: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    {renderCurrencyOptions(toCode)}
+                  </select>
+                  <div
+                    style={{
+                      height: 44,
+                      padding: '0 12px',
+                      borderRadius: 'var(--radius-btn)',
+                      background: 'var(--bg-subtle)',
+                      border: 'var(--border-width) solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      fontSize: 16,
+                      fontWeight: 900,
+                      fontVariantNumeric: 'tabular-nums',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {convertedValue}
+                  </div>
+                </div>
               </div>
-              <input
-                type="number"
-                inputMode="decimal"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="pt-input"
-                style={{ padding: '10px 12px', fontSize: 16, fontWeight: 800 }}
-                aria-label="Amount to convert"
-              />
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setFlipped((f) => !f)}
-              className="pt-btn pt-btn-yellow pt-btn-icon"
-              style={{ marginTop: 16 }}
-              title="Swap currencies"
-              aria-label="Swap conversion direction"
-            >
-              <ArrowLeftRight size={16} strokeWidth={2.8} />
-            </button>
-
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
-                {flipped ? localCurrency : userCurrency}
-              </div>
+              {/* Discreet rate source & last-updated timestamp */}
               <div
                 style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-btn)',
-                  background: 'var(--bg-subtle)',
-                  border: 'var(--border-width) solid var(--border-subtle)',
-                  fontSize: 16,
-                  fontWeight: 900,
+                  marginTop: 10,
+                  paddingTop: 8,
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  color: 'var(--text-muted)',
                   fontVariantNumeric: 'tabular-nums',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
                 }}
               >
-                {convertedValue}
+                <span>
+                  {unitRate !== null
+                    ? `1 ${fromCode} = ${formatUnitRate(unitRate)} ${toCode}`
+                    : 'Fetching rate…'}
+                </span>
+                {rateMeta && rateMeta.source !== 'identity' && (
+                  <span>
+                    {rateMeta.provider}
+                    {formattedUpdated ? ` · ${formattedUpdated}` : ''}
+                  </span>
+                )}
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
+        );
+      })()}
 
       {/* Upcoming Itinerary Highlights (or quick Build Plan CTA) */}
       <section>

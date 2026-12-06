@@ -272,25 +272,87 @@ const COUNTRY_DEFAULTS: Record<string, CountryDefaults> = {
     taxiPrefixLocal: 'Please take me to:',
     starterPhrases: [],
   },
+  FJ: {
+    localLanguageCode: 'en-FJ',
+    localLanguageName: 'English / Fijian',
+    localCurrency: 'FJD',
+    emergencyNumbers: { police: '917', ambulance: '911', fire: '910' },
+    taxiPrefixLocal: 'Bula! Please take me to:',
+    starterPhrases: [
+      { local: 'Bula!', romanization: 'Bula', pronunciation: 'mboo-lah', english: 'Hello / Welcome', category: 'Basics' },
+      { local: 'Vinaka vakalevu', romanization: 'Vinaka vakalevu', pronunciation: 'vee-nah-kah vah-kah-leh-voo', english: 'Thank you very much', category: 'Basics' },
+      { local: 'Yadra', romanization: 'Yadra', pronunciation: 'yahn-drah', english: 'Good morning', category: 'Basics' },
+      { local: 'Moce', romanization: 'Moce', pronunciation: 'moh-they', english: 'Goodbye', category: 'Basics' },
+      { local: 'Tulou', romanization: 'Tulou', pronunciation: 'too-low', english: 'Excuse me', category: 'Essential' },
+    ],
+  },
 };
+
+/**
+ * Comprehensive ISO-3166 alpha-2 country -> ISO-4217 currency code lookup
+ * so every destination worldwide resolves its true local currency.
+ */
+const COUNTRY_CURRENCY_MAP: Record<string, string> = {
+  // Oceania & Pacific
+  AU: 'AUD', NZ: 'NZD', FJ: 'FJD', VU: 'VUV', WS: 'WST', TO: 'TOP',
+  PG: 'PGK', PF: 'XPF', NC: 'XPF', WF: 'XPF', CK: 'NZD', NU: 'NZD',
+  SB: 'SBD', KI: 'AUD', NR: 'AUD', TV: 'AUD',
+  // East & Southeast Asia
+  JP: 'JPY', KR: 'KRW', CN: 'CNY', TW: 'TWD', HK: 'HKD', MO: 'MOP',
+  SG: 'SGD', TH: 'THB', VN: 'VND', ID: 'IDR', MY: 'MYR', PH: 'PHP',
+  KH: 'KHR', LA: 'LAK', MM: 'MMK', BN: 'BND', MN: 'MNT',
+  // South & Central Asia
+  IN: 'INR', LK: 'LKR', MV: 'MVR', NP: 'NPR', PK: 'PKR', BD: 'BDT',
+  BT: 'BTN', KZ: 'KZT', UZ: 'UZS', GE: 'GEL', AM: 'AMD', AZ: 'AZN',
+  // Europe (Eurozone)
+  AT: 'EUR', BE: 'EUR', CY: 'EUR', DE: 'EUR', EE: 'EUR', ES: 'EUR',
+  FI: 'EUR', FR: 'EUR', GR: 'EUR', HR: 'EUR', IE: 'EUR', IT: 'EUR',
+  LT: 'EUR', LU: 'EUR', LV: 'EUR', MT: 'EUR', NL: 'EUR', PT: 'EUR',
+  SI: 'EUR', SK: 'EUR', MC: 'EUR', SM: 'EUR', VA: 'EUR', AD: 'EUR',
+  ME: 'EUR', XK: 'EUR',
+  // Europe (Non-Euro)
+  GB: 'GBP', CH: 'CHF', LI: 'CHF', NO: 'NOK', SE: 'SEK', DK: 'DKK',
+  IS: 'ISK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', RO: 'RON', BG: 'BGN',
+  RS: 'RSD', BA: 'BAM', AL: 'ALL', MK: 'MKD', UA: 'UAH', MD: 'MDL',
+  TR: 'TRY',
+  // Americas
+  US: 'USD', CA: 'CAD', MX: 'MXN', BR: 'BRL', AR: 'ARS', CL: 'CLP',
+  CO: 'COP', PE: 'PEN', UY: 'UYU', PY: 'PYG', BO: 'BOB', EC: 'USD',
+  CR: 'CRC', PA: 'USD', GT: 'GTQ', BZ: 'BZD', HN: 'HNL', NI: 'NIO',
+  SV: 'USD', JM: 'JMD', DO: 'DOP', BS: 'BSD', BB: 'BBD', TT: 'TTD',
+  AW: 'AWG', CW: 'ANG', KY: 'KYD', BM: 'BMD', PR: 'USD',
+  // Middle East & Africa
+  AE: 'AED', SA: 'SAR', QA: 'QAR', OM: 'OMR', KW: 'KWD', BH: 'BHD',
+  JO: 'JOD', IL: 'ILS', EG: 'EGP', MA: 'MAD', TN: 'TND', ZA: 'ZAR',
+  KE: 'KES', TZ: 'TZS', UG: 'UGX', RW: 'RWF', ET: 'ETB', GH: 'GHS',
+  NG: 'NGN', NA: 'NAD', BW: 'BWP', MU: 'MUR', SC: 'SCR', MZ: 'MZN',
+  SN: 'XOF', CI: 'XOF',
+};
+
+export function getCurrencyForCountry(countryCode: string): string | null {
+  const code = (countryCode || '').toUpperCase();
+  if (COUNTRY_DEFAULTS[code]?.localCurrency) return COUNTRY_DEFAULTS[code].localCurrency;
+  return COUNTRY_CURRENCY_MAP[code] || null;
+}
 
 export function getCountryDefaults(countryCode: string): CountryDefaults {
   const code = (countryCode || '').toUpperCase();
-  return (
-    COUNTRY_DEFAULTS[code] || {
-      localLanguageCode: 'en-US',
-      localLanguageName: 'Local Language',
-      localCurrency: 'USD',
-      emergencyNumbers: { police: '112', ambulance: '112', fire: '112' },
-      taxiPrefixLocal: 'Please take me to this address:',
-      starterPhrases: [
-        { local: 'Hello', romanization: '', pronunciation: '', english: 'Hello', category: 'Basics' },
-        { local: 'Thank you', romanization: '', pronunciation: '', english: 'Thank you', category: 'Basics' },
-        { local: 'Where is the bathroom?', romanization: '', pronunciation: '', english: 'Where is the bathroom?', category: 'Essential' },
-        { local: 'How much is this?', romanization: '', pronunciation: '', english: 'How much is this?', category: 'Shopping' },
-      ],
-    }
-  );
+  if (COUNTRY_DEFAULTS[code]) return COUNTRY_DEFAULTS[code];
+
+  const mappedCurrency = COUNTRY_CURRENCY_MAP[code] || 'USD';
+  return {
+    localLanguageCode: 'en-US',
+    localLanguageName: 'Local Language',
+    localCurrency: mappedCurrency,
+    emergencyNumbers: { police: '112', ambulance: '112', fire: '112' },
+    taxiPrefixLocal: 'Please take me to this address:',
+    starterPhrases: [
+      { local: 'Hello', romanization: '', pronunciation: '', english: 'Hello', category: 'Basics' },
+      { local: 'Thank you', romanization: '', pronunciation: '', english: 'Thank you', category: 'Basics' },
+      { local: 'Where is the bathroom?', romanization: '', pronunciation: '', english: 'Where is the bathroom?', category: 'Essential' },
+      { local: 'How much is this?', romanization: '', pronunciation: '', english: 'How much is this?', category: 'Shopping' },
+    ],
+  };
 }
 
 /**
@@ -423,7 +485,7 @@ export function buildFallbackAllergyCard(
 }
 
 export function isEnglishSpeakingCountry(countryCode: string): boolean {
-  return ['GB', 'US', 'AU', 'NZ', 'CA', 'IE', 'SG'].includes((countryCode || '').toUpperCase());
+  return ['GB', 'US', 'AU', 'NZ', 'CA', 'IE', 'SG', 'FJ'].includes((countryCode || '').toUpperCase());
 }
 
 export function getFlightTrackerUrl(flightNumber: string): string {
