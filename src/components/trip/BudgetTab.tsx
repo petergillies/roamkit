@@ -1,16 +1,21 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, Dices, Pencil, Plus, Receipt, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowRight, Dices, Pencil, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
 import { ExpenseItem, PublicTrip } from '@/lib/types';
 import { computeBalances, formatMoney } from '@/lib/finance';
 import { getCurrencyForCountry } from '@/lib/countryMeta';
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES } from '@/lib/currencies';
 import WhoPaysMiniGame from './WhoPaysMiniGame';
 
 interface BudgetTabProps {
   trip: PublicTrip;
   onSaveExpenses: (expenses: ExpenseItem[]) => Promise<void>;
 }
+
+const KNOWN_CURRENCIES = new Map(
+  [...POPULAR_CURRENCIES, ...OTHER_CURRENCIES].map((c) => [c.code, c.name])
+);
 
 export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
   const [showWheel, setShowWheel] = useState(false);
@@ -25,7 +30,13 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
   const [paidBy, setPaidBy] = useState(trip.travelers[0]?.name || 'Me');
   const [splitAmong, setSplitAmong] = useState<string[]>(trip.travelers.map((t) => t.name));
   const [isSettlement, setIsSettlement] = useState(false);
-  const [localToHomeRate, setLocalToHomeRate] = useState<number>(1);
+  const [selectedRate, setSelectedRate] = useState<number>(1);
+  const [loadingRate, setLoadingRate] = useState(false);
+  const [savingExpense, setSavingExpense] = useState(false);
+
+  // Instant-delete Undo toast state
+  const [undoEntry, setUndoEntry] = useState<{ item: ExpenseItem; index: number } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
 
   const mappedCurrency = getCurrencyForCountry(trip.destination.countryCode);
   const localCurrency =
@@ -37,17 +48,40 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
 
   const hasForeignCurrency = localCurrency !== trip.homeCurrency;
 
+  // Fetch live rate whenever the modal's selected currency differs from trip.homeCurrency
   useEffect(() => {
-    if (!hasForeignCurrency) return;
+    if (currency === trip.homeCurrency) {
+      setSelectedRate(1);
+      setLoadingRate(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingRate(true);
     fetch(
-      `/api/rates?from=${encodeURIComponent(localCurrency)}&to=${encodeURIComponent(trip.homeCurrency)}`
+      `/api/rates?from=${encodeURIComponent(currency)}&to=${encodeURIComponent(trip.homeCurrency)}`
     )
       .then((r) => r.json())
       .then((d) => {
-        if (typeof d.rate === 'number' && d.rate > 0) setLocalToHomeRate(d.rate);
+        if (!cancelled && typeof d.rate === 'number' && d.rate > 0) {
+          setSelectedRate(d.rate);
+        }
       })
-      .catch(() => {});
-  }, [hasForeignCurrency, localCurrency, trip.homeCurrency]);
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingRate(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currency, trip.homeCurrency]);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
 
   const { balances, totalSpent, settlements } = useMemo(
     () => computeBalances(trip.travelers, trip.expenses),
@@ -81,7 +115,7 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
     setTitle('');
     setDate(new Date().toISOString().slice(0, 10));
     setAmount('');
-    setCurrency(trip.homeCurrency);
+    setCurrency(hasForeignCurrency ? localCurrency : trip.homeCurrency);
     setPaidBy(trip.travelers[0]?.name || 'Me');
     setSplitAmong(trip.travelers.map((t) => t.name));
     setIsSettlement(false);
@@ -112,51 +146,89 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     const numeric = parseFloat(amount);
-    if (!title.trim() || isNaN(numeric) || numeric <= 0) return;
+    if (!title.trim() || isNaN(numeric) || numeric <= 0 || savingExpense) return;
 
-    const existing = editingId ? trip.expenses.find((item) => item.id === editingId) : undefined;
+    setSavingExpense(true);
+    try {
+      const existing = editingId ? trip.expenses.find((item) => item.id === editingId) : undefined;
 
-    let convertedAmount = numeric;
-    if (currency === localCurrency && hasForeignCurrency) {
-      convertedAmount = Math.round(numeric * localToHomeRate * 100) / 100;
-    } else if (
-      currency !== trip.homeCurrency &&
-      existing?.originalCurrency === currency &&
-      existing.originalAmount &&
-      existing.originalAmount > 0
-    ) {
-      // Preserve historical conversion ratio if editing an expense in a third currency
-      const ratio = existing.amount / existing.originalAmount;
-      convertedAmount = Math.round(numeric * ratio * 100) / 100;
+      let rateToUse = selectedRate;
+      if (currency !== trip.homeCurrency && loadingRate) {
+        try {
+          const res = await fetch(
+            `/api/rates?from=${encodeURIComponent(currency)}&to=${encodeURIComponent(trip.homeCurrency)}`
+          );
+          const data = await res.json();
+          if (typeof data.rate === 'number' && data.rate > 0) {
+            rateToUse = data.rate;
+          }
+        } catch {
+          // keep current selectedRate
+        }
+      }
+
+      const convertedAmount =
+        currency !== trip.homeCurrency
+          ? Math.round(numeric * rateToUse * 100) / 100
+          : numeric;
+
+      const item: ExpenseItem = {
+        id: existing?.id || `exp-${Date.now().toString(36)}`,
+        title: title.trim(),
+        date: date || new Date().toISOString().slice(0, 10),
+        paidBy,
+        amount: convertedAmount,
+        originalAmount: currency !== trip.homeCurrency ? numeric : undefined,
+        originalCurrency: currency !== trip.homeCurrency ? currency : undefined,
+        splitAmong: splitAmong.length > 0 ? splitAmong : trip.travelers.map((t) => t.name),
+        isSettlement,
+      };
+
+      const nextExpenses = existing
+        ? trip.expenses.map((ex) => (ex.id === existing.id ? item : ex))
+        : [item, ...trip.expenses];
+
+      await onSaveExpenses(nextExpenses);
+      setEditingId(null);
+      setShowEditor(false);
+    } finally {
+      setSavingExpense(false);
     }
-
-    const item: ExpenseItem = {
-      id: existing?.id || `exp-${Date.now().toString(36)}`,
-      title: title.trim(),
-      date: date || new Date().toISOString().slice(0, 10),
-      paidBy,
-      amount: convertedAmount,
-      originalAmount: currency !== trip.homeCurrency ? numeric : undefined,
-      originalCurrency: currency !== trip.homeCurrency ? currency : undefined,
-      splitAmong: splitAmong.length > 0 ? splitAmong : trip.travelers.map((t) => t.name),
-      isSettlement,
-    };
-
-    const nextExpenses = existing
-      ? trip.expenses.map((ex) => (ex.id === existing.id ? item : ex))
-      : [item, ...trip.expenses];
-
-    await onSaveExpenses(nextExpenses);
-    setEditingId(null);
-    setShowEditor(false);
   };
 
   const handleDeleteExpense = async (id: string) => {
-    await onSaveExpenses(trip.expenses.filter((e) => e.id !== id));
+    const idx = trip.expenses.findIndex((e) => e.id === id);
+    if (idx === -1) return;
+    const removed = trip.expenses[idx];
+
     if (editingId === id) {
       setEditingId(null);
       setShowEditor(false);
     }
+
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoEntry({ item: removed, index: idx });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoEntry(null);
+    }, 6500);
+
+    await onSaveExpenses(trip.expenses.filter((e) => e.id !== id));
+  };
+
+  const handleUndoDelete = async () => {
+    if (!undoEntry) return;
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const { item, index } = undoEntry;
+    setUndoEntry(null);
+
+    if (trip.expenses.some((e) => e.id === item.id)) return;
+    const next = [...trip.expenses];
+    const insertAt = Math.min(Math.max(index, 0), next.length);
+    next.splice(insertAt, 0, item);
+    await onSaveExpenses(next);
   };
 
   return (
@@ -348,40 +420,20 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
 
       {/* Ledger Feed */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <h3 className="pt-section-label" style={{ margin: 0 }}>
-            Expense Feed ({sortedExpenses.length})
-          </h3>
-          {sortedExpenses.length > 0 && (
-            <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-              Tap an entry to edit
-            </span>
-          )}
-        </div>
+        <h3 className="pt-section-label">Expense Feed ({sortedExpenses.length})</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {sortedExpenses.length > 0 ? (
             sortedExpenses.map((e) => (
               <div
                 key={e.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => openEditModal(e)}
-                onKeyDown={(ev) => {
-                  if (ev.key === 'Enter' || ev.key === ' ') {
-                    ev.preventDefault();
-                    openEditModal(e);
-                  }
-                }}
-                className="pt-card interactive"
+                className="pt-card"
                 style={{
                   padding: 14,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
-                  cursor: 'pointer',
                 }}
-                aria-label={`Edit ${e.title}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                   <div
@@ -412,19 +464,42 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                  <span style={{ fontSize: 14, fontWeight: 900, fontVariantNumeric: 'tabular-nums' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                  <span style={{ fontSize: 14, fontWeight: 900, fontVariantNumeric: 'tabular-nums', marginRight: 4 }}>
                     {formatMoney(e.amount, trip.homeCurrency)}
                   </span>
-                  <Pencil size={13} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                   <button
                     type="button"
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      handleDeleteExpense(e.id);
+                    onClick={() => openEditModal(e)}
+                    style={{
+                      border: 'none',
+                      background: 'none',
+                      color: 'var(--text-muted)',
+                      padding: 6,
+                      borderRadius: 8,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                     }}
-                    style={{ border: 'none', background: 'none', color: 'var(--text-muted)', padding: 4 }}
-                    aria-label="Delete expense"
+                    aria-label={`Edit ${e.title}`}
+                    title="Edit expense"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteExpense(e.id)}
+                    style={{
+                      border: 'none',
+                      background: 'none',
+                      color: 'var(--text-muted)',
+                      padding: 6,
+                      borderRadius: 8,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                    aria-label={`Delete ${e.title}`}
                     title="Delete expense"
                   >
                     <Trash2 size={14} />
@@ -481,34 +556,76 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="pt-label">Amount *</label>
-                  <input
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    className="pt-input"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0.00"
-                    required
-                  />
+              <div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 10 }}>
+                  <div>
+                    <label className="pt-label">Amount *</label>
+                    <input
+                      type="number"
+                      step="any"
+                      inputMode="decimal"
+                      className="pt-input"
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="0.00"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="pt-label">Currency</label>
+                    <select
+                      className="pt-select"
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      aria-label="Expense currency"
+                    >
+                      <optgroup label="Trip Currencies">
+                        {hasForeignCurrency && (
+                          <option value={localCurrency}>
+                            {localCurrency} — Local ({KNOWN_CURRENCIES.get(localCurrency) || localCurrency})
+                          </option>
+                        )}
+                        <option value={trip.homeCurrency}>
+                          {trip.homeCurrency} — Home ({KNOWN_CURRENCIES.get(trip.homeCurrency) || trip.homeCurrency})
+                        </option>
+                      </optgroup>
+                      <optgroup label="Most Common">
+                        {POPULAR_CURRENCIES.map((c) => (
+                          <option key={`pop-${c.code}`} value={c.code}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="All Currencies">
+                        {OTHER_CURRENCIES.map((c) => (
+                          <option key={`oth-${c.code}`} value={c.code}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {!KNOWN_CURRENCIES.has(currency) &&
+                        currency !== trip.homeCurrency &&
+                        currency !== localCurrency && (
+                          <option value={currency}>{currency}</option>
+                        )}
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="pt-label">Currency</label>
-                  <select className="pt-select" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                    <option value={trip.homeCurrency}>{trip.homeCurrency} (Home)</option>
-                    {hasForeignCurrency && (
-                      <option value={localCurrency}>
-                        {localCurrency} (Local)
-                      </option>
-                    )}
-                    {currency !== trip.homeCurrency && currency !== localCurrency && (
-                      <option value={currency}>{currency}</option>
-                    )}
-                  </select>
-                </div>
+                {currency !== trip.homeCurrency && parseFloat(amount) > 0 && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: 'var(--text-muted)',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {loadingRate
+                      ? `Converting ${currency} to ${trip.homeCurrency}…`
+                      : `≈ ${formatMoney(Math.round(parseFloat(amount) * selectedRate * 100) / 100, trip.homeCurrency)} in trip currency`}
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -576,11 +693,78 @@ export default function BudgetTab({ trip, onSaveExpenses }: BudgetTabProps) {
                   <Trash2 size={14} /> Delete
                 </button>
               )}
-              <button type="submit" className="pt-btn pt-btn-primary" style={{ flex: 1 }}>
-                {editingId ? 'Save Changes' : 'Save Expense'}
+              <button type="submit" disabled={savingExpense} className="pt-btn pt-btn-primary" style={{ flex: 1 }}>
+                {savingExpense ? 'Saving...' : editingId ? 'Save Changes' : 'Save Expense'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Discreet Bottom Undo Bar after deleting an expense */}
+      {undoEntry && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: 'calc(76px + env(safe-area-inset-bottom))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'calc(100% - 32px)',
+            maxWidth: 428,
+            zIndex: 180,
+            padding: '10px 12px 10px 14px',
+            borderRadius: 'var(--radius-btn)',
+            background: 'var(--bg-elevated)',
+            color: 'var(--text-primary)',
+            border: '1.5px solid var(--border-color)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            animation: 'slideUp 0.18s ease',
+          }}
+        >
+          <span
+            style={{
+              fontSize: 12.5,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            Removed &ldquo;{undoEntry.item.title}&rdquo;
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              className="pt-btn pt-btn-primary"
+              style={{ minHeight: 30, padding: '6px 11px', fontSize: 11 }}
+            >
+              <RotateCcw size={12} strokeWidth={2.8} /> Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+                setUndoEntry(null);
+              }}
+              style={{
+                border: 'none',
+                background: 'none',
+                color: 'var(--text-muted)',
+                padding: 4,
+                display: 'inline-flex',
+              }}
+              aria-label="Dismiss undo notice"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       )}
 

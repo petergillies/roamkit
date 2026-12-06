@@ -26,15 +26,68 @@ interface ItineraryTabProps {
   onTripUpdated: (nextTrip: PublicTrip) => void;
 }
 
-const CATEGORIES: ItineraryStop['category'][] = [
-  'food',
-  'sight',
-  'drink',
-  'shop',
-  'transit',
-  'stay',
-  'other',
+const STOP_CATEGORIES: { value: ItineraryStop['category']; label: string }[] = [
+  { value: 'activity', label: 'Activity & Experience' },
+  { value: 'food', label: 'Food & Drink' },
+  { value: 'sight', label: 'Sightseeing & Culture' },
+  { value: 'nature', label: 'Beach & Outdoors' },
+  { value: 'relax', label: 'Relax & Leisure' },
+  { value: 'entertainment', label: 'Entertainment & Nightlife' },
+  { value: 'shop', label: 'Shopping & Markets' },
+  { value: 'transit', label: 'Travel & Transit' },
+  { value: 'stay', label: 'Accommodation' },
+  { value: 'other', label: 'General' },
 ];
+
+const CATEGORY_LABELS: Record<string, string> = {
+  activity: 'Activity & Experience',
+  food: 'Food & Drink',
+  drink: 'Food & Drink',
+  sight: 'Sightseeing & Culture',
+  nature: 'Beach & Outdoors',
+  relax: 'Relax & Leisure',
+  entertainment: 'Entertainment & Nightlife',
+  shop: 'Shopping & Markets',
+  transit: 'Travel & Transit',
+  stay: 'Accommodation',
+  other: 'General',
+};
+
+function getCategoryLabel(cat: string): string {
+  return CATEGORY_LABELS[cat] || 'General';
+}
+
+function normalizeIsoDate(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'Flexible') return '';
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return '';
+}
+
+function buildTripDateRange(startDate?: string, endDate?: string, maxDays = 31): string[] {
+  const startIso = normalizeIsoDate(startDate);
+  const endIso = normalizeIsoDate(endDate);
+  if (!startIso) return [];
+  const start = new Date(`${startIso}T12:00:00Z`);
+  const end = endIso ? new Date(`${endIso}T12:00:00Z`) : start;
+  if (isNaN(start.getTime())) return [];
+  const out: string[] = [];
+  const cur = new Date(start);
+  while (cur <= end && out.length < maxDays) {
+    out.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
+}
 
 const QUICK_VIBES = [
   'Street Food & Markets',
@@ -65,7 +118,7 @@ export default function ItineraryTab({
   const [newDate, setNewDate] = useState('');
   const [newTime, setNewTime] = useState('');
   const [newArea, setNewArea] = useState('');
-  const [newCategory, setNewCategory] = useState<ItineraryStop['category']>('food');
+  const [newCategory, setNewCategory] = useState<ItineraryStop['category']>('activity');
   const [newNotes, setNewNotes] = useState('');
   const [newRainSafe, setNewRainSafe] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,23 +135,33 @@ export default function ItineraryTab({
 
   const { groups, tabs } = useMemo(() => {
     const map: Record<string, ItineraryStop[]> = {};
+
+    // Seed every trip date so empty days are still selectable and pre-populate cleanly
+    for (const dayIso of buildTripDateRange(trip.startDate, trip.endDate)) {
+      map[dayIso] = [];
+    }
+
     const sorted = [...trip.itinerary].sort((a, b) => {
-      const da = a.date?.trim() || 'zzzz';
-      const db = b.date?.trim() || 'zzzz';
+      const da = normalizeIsoDate(a.date) || 'zzzz';
+      const db = normalizeIsoDate(b.date) || 'zzzz';
       if (da !== db) return da.localeCompare(db);
       return (a.time || '').localeCompare(b.time || '');
     });
 
     for (const item of sorted) {
-      const key = item.date && item.date.trim() !== '' ? item.date.trim() : 'Flexible';
+      const normalized = normalizeIsoDate(item.date);
+      const key = normalized || 'Flexible';
       if (!map[key]) map[key] = [];
       map[key].push(item);
     }
 
-    const keys = Object.keys(map);
-    if (!keys.includes('Flexible')) keys.push('Flexible');
+    const datedKeys = Object.keys(map)
+      .filter((k) => k !== 'Flexible')
+      .sort((a, b) => a.localeCompare(b));
+
+    const keys = [...datedKeys, 'Flexible'];
     return { groups: map, tabs: keys };
-  }, [trip.itinerary]);
+  }, [trip.itinerary, trip.startDate, trip.endDate]);
 
   const [selectedDay, setSelectedDay] = useState<string>(() => tabs[0] || 'Flexible');
   const activeKey = tabs.includes(selectedDay) ? selectedDay : tabs[0] || 'Flexible';
@@ -119,10 +182,11 @@ export default function ItineraryTab({
   const openAddModal = () => {
     setEditingId(null);
     setNewTitle('');
-    setNewDate(activeKey === 'Flexible' ? '' : activeKey);
+    // Always pre-populate strict YYYY-MM-DD from the active date tab (or blank when on Ideas)
+    setNewDate(activeKey === 'Flexible' ? '' : normalizeIsoDate(activeKey));
     setNewTime('');
     setNewArea('');
-    setNewCategory('food');
+    setNewCategory('activity');
     setNewNotes('');
     setNewRainSafe(true);
     setShowEditor(true);
@@ -131,10 +195,10 @@ export default function ItineraryTab({
   const openEditModal = (stop: ItineraryStop) => {
     setEditingId(stop.id);
     setNewTitle(stop.title);
-    setNewDate(stop.date || '');
+    setNewDate(normalizeIsoDate(stop.date));
     setNewTime(stop.time || '');
     setNewArea(stop.area || '');
-    setNewCategory(stop.category);
+    setNewCategory(stop.category === 'drink' ? 'food' : stop.category);
     setNewNotes(stop.notes || '');
     setNewRainSafe(stop.rainSafe);
     setShowEditor(true);
@@ -426,7 +490,7 @@ export default function ItineraryTab({
                     >
                       {stop.time || 'FLEXIBLE'}
                     </span>
-                    <span className="pt-pill">{stop.category}</span>
+                    <span className="pt-pill">{getCategoryLabel(stop.category)}</span>
                     <button
                       type="button"
                       onClick={() => handleToggleRainSafe(stop.id)}
@@ -658,9 +722,9 @@ export default function ItineraryTab({
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value as ItineraryStop['category'])}
                   >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c.toUpperCase()}
+                    {STOP_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
                       </option>
                     ))}
                   </select>

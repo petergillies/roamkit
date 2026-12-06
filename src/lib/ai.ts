@@ -352,7 +352,19 @@ function normalizeAiStops(
   items: unknown[],
   destination: DestinationInfo
 ): ItineraryStop[] {
-  const validCategories = ['food', 'sight', 'drink', 'transit', 'shop', 'stay', 'other'];
+  const validCategories = [
+    'activity',
+    'food',
+    'sight',
+    'nature',
+    'relax',
+    'entertainment',
+    'shop',
+    'transit',
+    'stay',
+    'drink',
+    'other',
+  ];
 
   return items.slice(0, 22).map((raw, i) => {
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -496,7 +508,7 @@ Return ONLY a JSON array (max 15 items) where each object has:
   "time": "HH:mm or Morning/Afternoon/Evening/Flexible",
   "title": "Short activity or place name",
   "area": "Neighborhood or district in ${destination.city}",
-  "category": "food|sight|drink|transit|shop|stay|other",
+  "category": "activity|food|sight|nature|relax|entertainment|shop|transit|stay|other",
   "notes": "Useful tip or note from input",
   "rainSafe": true or false (true for indoor restaurants, museums, covered markets, bars, cafes),
   "lat": approximate latitude number near ${destination.lat},
@@ -578,7 +590,7 @@ Return ONLY valid JSON with this exact shape:
       "time": "HH:mm like 09:30, 13:00, 19:30, or Flexible",
       "title": "Specific real place, beach, market, neighborhood, festival, or restaurant",
       "area": "District, town, or coast name",
-      "category": "food|sight|drink|shop|transit|other",
+      "category": "activity|food|sight|nature|relax|entertainment|shop|transit|stay|other",
       "notes": "1-2 punchy, practical tips (why locals love it, what to order, holiday note, or parking/driving tip)",
       "rainSafe": true or false,
       "lat": real latitude number for this spot,

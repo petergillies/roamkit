@@ -68,7 +68,18 @@ export interface ItineraryStop {
   title: string;
   area?: string;
   address?: string;
-  category: 'food' | 'sight' | 'drink' | 'transit' | 'shop' | 'stay' | 'other';
+  category:
+    | 'activity'
+    | 'food'
+    | 'sight'
+    | 'nature'
+    | 'relax'
+    | 'entertainment'
+    | 'shop'
+    | 'transit'
+    | 'stay'
+    | 'drink'
+    | 'other';
   notes?: string;
   rainSafe: boolean;
   lat?: number;
