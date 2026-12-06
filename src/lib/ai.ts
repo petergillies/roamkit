@@ -9,10 +9,12 @@ import {
 
 const MODEL_CHAIN = [
   'gemini-2.5-flash',
+  'gemini-3-flash-preview',
   'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
-  'gemini-3-flash-preview',
 ];
+
+let cachedDiscoveredModel: string | null = null;
 
 export function detectGeminiKey(): { apiKey: string | null; envVarName: string | null } {
   const candidates: [string, string | undefined][] = [
@@ -31,10 +33,50 @@ export function detectGeminiKey(): { apiKey: string | null; envVarName: string |
   return { apiKey: null, envVarName: null };
 }
 
+/**
+ * Always initialize with apiVersion: 'v1beta' because @google/genai v3+ defaults to 'v1',
+ * where preview/flash models, responseMimeType JSON mode, and googleSearch tools fail with 404/400.
+ */
 function getClient(): GoogleGenAI | null {
   const { apiKey } = detectGeminiKey();
   if (!apiKey) return null;
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+}
+
+export async function listAvailableFlashModels(): Promise<string[]> {
+  const { apiKey } = detectGeminiKey();
+  if (!apiKey) return [];
+  try {
+    const res = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=50',
+      {
+        headers: { 'x-goog-api-key': apiKey },
+        cache: 'no-store',
+      }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    return (data.models || [])
+      .filter(
+        (m) =>
+          m.name &&
+          m.supportedGenerationMethods?.includes('generateContent') &&
+          m.name.toLowerCase().includes('gemini')
+      )
+      .map((m) => m.name!.replace(/^models\//, ''))
+      .sort((a, b) => {
+        const score = (n: string) =>
+          (n.includes('flash') ? 100 : 0) +
+          (n.includes('2.5') ? 40 : n.includes('3') ? 35 : n.includes('2.0') ? 20 : 0) -
+          (n.includes('tts') || n.includes('image') || n.includes('audio') || n.includes('thinking') ? 200 : 0);
+        return score(b) - score(a);
+      })
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
 }
 
 function stripJsonFences(text: string): string {
@@ -91,72 +133,103 @@ interface GenerateOptions {
 }
 
 /**
- * Resilient Gemini caller:
- * 1. Tries models in MODEL_CHAIN in order.
- * 2. If Google Search grounding fails for a model, immediately retries that model
- *    without search grounding before moving to the next model.
+ * Resilient Gemini caller (v1beta):
+ * 1. Tries cached discovered model + MODEL_CHAIN in order.
+ * 2. If Google Search grounding fails for a model, immediately retries that model without search.
+ * 3. If all hardcoded models return 404/not-found, queries v1beta/models to auto-discover
+ *    a live generateContent flash model for this API key and retries automatically.
  */
 export async function callGemini(
   prompt: string,
   options: GenerateOptions = {}
-): Promise<{ text: string; sources: string[]; modelUsed?: string; error?: string }> {
+): Promise<{
+  text: string;
+  sources: string[];
+  modelUsed?: string;
+  error?: string;
+  attempts?: string[];
+}> {
   const ai = getClient();
   if (!ai) {
     return { text: '', sources: [], error: 'NO_API_KEY' };
   }
 
+  const modelsToTry = Array.from(
+    new Set([...(cachedDiscoveredModel ? [cachedDiscoveredModel] : []), ...MODEL_CHAIN])
+  );
+  const attemptsLog: string[] = [];
   let lastError = 'Unknown AI error';
 
-  for (const model of MODEL_CHAIN) {
-    const attempts: boolean[] = options.useSearch ? [true, false] : [false];
+  const tryModels = async (models: string[]) => {
+    for (const model of models) {
+      const searchModes: boolean[] = options.useSearch ? [true, false] : [false];
 
-    for (const withSearch of attempts) {
-      try {
-        const config: Record<string, unknown> = {};
-        if (options.json && !withSearch) {
-          config.responseMimeType = 'application/json';
-        }
-        if (withSearch) {
-          config.tools = [{ googleSearch: {} }];
-        }
+      for (const withSearch of searchModes) {
+        try {
+          const config: Record<string, unknown> = {};
+          if (options.json && !withSearch) {
+            config.responseMimeType = 'application/json';
+          }
+          if (withSearch) {
+            config.tools = [{ googleSearch: {} }];
+          }
 
-        const res = await ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: Object.keys(config).length > 0 ? config : undefined,
-        });
+          const res = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: Object.keys(config).length > 0 ? config : undefined,
+          });
 
-        const text = res.text?.trim() || '';
-        if (!text) continue;
+          const text = res.text?.trim() || '';
+          if (!text) continue;
 
-        const sources: string[] = [];
-        const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks;
-        if (Array.isArray(chunks)) {
-          const urls = chunks
-            .map((c: { web?: { uri?: string } }) => c.web?.uri)
-            .filter((u): u is string => Boolean(u));
-          sources.push(...Array.from(new Set(urls)).slice(0, 3));
-        }
+          const sources: string[] = [];
+          const chunks = res.candidates?.[0]?.groundingMetadata?.groundingChunks;
+          if (Array.isArray(chunks)) {
+            const urls = chunks
+              .map((c: { web?: { uri?: string } }) => c.web?.uri)
+              .filter((u): u is string => Boolean(u));
+            sources.push(...Array.from(new Set(urls)).slice(0, 3));
+          }
 
-        return { text, sources, modelUsed: model };
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        lastError = msg;
-        console.warn(`[RoamKit AI] model=${model} search=${withSearch} failed:`, msg);
+          cachedDiscoveredModel = model;
+          return { text, sources, modelUsed: model, attempts: attemptsLog };
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          lastError = msg;
+          attemptsLog.push(`${model}(search=${withSearch}): ${msg.slice(0, 120)}`);
+          console.warn(`[RoamKit AI v1beta] model=${model} search=${withSearch} failed:`, msg);
 
-        if (
-          msg.includes('API_KEY_INVALID') ||
-          msg.includes('API key not valid') ||
-          msg.includes('401') ||
-          msg.includes('403')
-        ) {
-          return { text: '', sources: [], error: `INVALID_KEY: ${msg}` };
+          if (
+            msg.includes('API_KEY_INVALID') ||
+            msg.includes('API key not valid') ||
+            msg.includes('401') ||
+            msg.includes('403')
+          ) {
+            return {
+              text: '',
+              sources: [],
+              error: `INVALID_KEY: ${msg}`,
+              attempts: attemptsLog,
+            };
+          }
         }
       }
     }
+    return null;
+  };
+
+  const firstPass = await tryModels(modelsToTry);
+  if (firstPass) return firstPass;
+
+  // Auto-discover available models from v1beta/models if hardcoded names were deprecated/404
+  const discovered = (await listAvailableFlashModels()).filter((m) => !modelsToTry.includes(m));
+  if (discovered.length > 0) {
+    const secondPass = await tryModels(discovered.slice(0, 3));
+    if (secondPass) return secondPass;
   }
 
-  return { text: '', sources: [], error: lastError };
+  return { text: '', sources: [], error: lastError, attempts: attemptsLog };
 }
 
 /* ---------------- Bilingual Show-to-Local Cards ---------------- */

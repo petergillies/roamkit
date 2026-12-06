@@ -605,31 +605,50 @@ export default function TripBuilderClient() {
                 </div>
 
                 <div>
-                  <label className="pt-label">Modules Included in Your Trip Kit</label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <label className="pt-label">Tabs Included in Your Trip App (all ON by default — tap to toggle)</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     {(
                       [
-                        ['itinerary', 'Rough Itinerary + Rain Toggle'],
-                        ['map', 'Interactive Pin Map'],
+                        ['itinerary', 'Plan (Itinerary)'],
+                        ['map', 'Pin Map'],
                         ['cards', 'Show-to-Local Cards'],
-                        ['language', `Phrasebook (${destination.localLanguageName}) & AI Guide`],
-                        ['logistics', 'Stays, Flights & Checklist'],
-                        ['budget', 'Group Spend & Who Pays? Wheel'],
+                        ['language', `${destination.localLanguageName} & AI Guide`],
+                        ['logistics', 'Stays & Checklist'],
+                        ['budget', 'Group Spend Wheel'],
                       ] as [keyof EnabledModules, string][]
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() =>
-                          setEnabledModules((prev) => ({ ...prev, [key]: !prev[key] }))
-                        }
-                        className={`pt-btn ${enabledModules[key] ? 'pt-btn-blue' : ''}`}
-                        style={{ padding: '8px 12px', fontSize: 11 }}
-                      >
-                        {enabledModules[key] ? '✓ ' : ''}
-                        {label}
-                      </button>
-                    ))}
+                    ).map(([key, label]) => {
+                      const on = enabledModules[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setEnabledModules((prev) => ({ ...prev, [key]: !prev[key] }))
+                          }
+                          className={`pt-btn ${on ? 'pt-btn-blue' : ''}`}
+                          style={{
+                            padding: '9px 10px',
+                            fontSize: 11,
+                            justifyContent: 'space-between',
+                            opacity: on ? 1 : 0.62,
+                          }}
+                        >
+                          <span style={{ textAlign: 'left' }}>{label}</span>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 900,
+                              padding: '2px 6px',
+                              borderRadius: 6,
+                              background: on ? '#111111' : 'var(--bg-subtle)',
+                              color: on ? '#A3E635' : 'var(--text-muted)',
+                            }}
+                          >
+                            {on ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </>

@@ -71,8 +71,10 @@ export async function POST(req: NextRequest) {
     const isGroup = travelers.length > 1;
     const needsLanguage = !isEnglishSpeakingCountry(destination.countryCode);
 
+    const autoGenerateRequested = body.autoGenerateItinerary !== false || Boolean(String(body.brainDump || '').trim());
+
     const enabledModules = {
-      itinerary: body.enabledModules?.itinerary ?? true,
+      itinerary: autoGenerateRequested ? true : (body.enabledModules?.itinerary ?? true),
       map: body.enabledModules?.map ?? true,
       cards: body.enabledModules?.cards ?? true,
       language: body.enabledModules?.language ?? needsLanguage,

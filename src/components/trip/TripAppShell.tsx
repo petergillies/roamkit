@@ -177,7 +177,7 @@ export default function TripAppShell({
     const items: { id: TabKey; label: string; icon: React.ReactNode; accent: string }[] = [
       { id: 'home', label: 'Home', icon: <Home size={18} strokeWidth={2.8} />, accent: 'var(--accent-lime)' },
     ];
-    if (trip.enabledModules.itinerary) {
+    if (trip.enabledModules.itinerary || trip.itinerary.length > 0) {
       items.push({ id: 'itinerary', label: 'Plan', icon: <Calendar size={18} strokeWidth={2.8} />, accent: 'var(--accent-blue)' });
     }
     if (trip.enabledModules.map) {
