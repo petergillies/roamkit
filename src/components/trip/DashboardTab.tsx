@@ -346,29 +346,30 @@ export default function DashboardTab({
         </section>
       )}
 
-      {/* Upcoming Itinerary Highlights */}
-      {highlights.length > 0 && (
-        <section>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <h3 className="pt-section-label" style={{ margin: 0 }}>
-              Itinerary Highlights
-            </h3>
-            <button
-              type="button"
-              onClick={() => onJumpToTab('itinerary')}
-              style={{
-                border: 'none',
-                background: 'none',
-                color: 'var(--text-secondary)',
-                fontSize: 11,
-                fontWeight: 800,
-                textTransform: 'uppercase',
-                letterSpacing: '0.06em',
-              }}
-            >
-              Full Plan →
-            </button>
-          </div>
+      {/* Upcoming Itinerary Highlights (or quick Build Plan CTA) */}
+      <section>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <h3 className="pt-section-label" style={{ margin: 0 }}>
+            Itinerary Highlights ({trip.itinerary.length})
+          </h3>
+          <button
+            type="button"
+            onClick={() => onJumpToTab('itinerary')}
+            style={{
+              border: 'none',
+              background: 'none',
+              color: 'var(--text-secondary)',
+              fontSize: 11,
+              fontWeight: 800,
+              textTransform: 'uppercase',
+              letterSpacing: '0.06em',
+            }}
+          >
+            {trip.itinerary.length <= 1 ? 'Build Plan →' : 'Full Plan →'}
+          </button>
+        </div>
+
+        {highlights.length > 0 ? (
           <div className="pt-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {highlights.map((item, idx) => (
               <div
@@ -411,8 +412,25 @@ export default function DashboardTab({
               </div>
             ))}
           </div>
-        </section>
-      )}
+        ) : (
+          <button
+            type="button"
+            onClick={() => onJumpToTab('itinerary')}
+            className="pt-card interactive"
+            style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+          >
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 900 }}>Start Building Your Rough Plan</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                Add stops manually, paste rough notes, or auto-generate a starter plan with AI.
+              </div>
+            </div>
+            <span className="pt-btn pt-btn-lime" style={{ fontSize: 11, flexShrink: 0 }}>
+              Open Plan →
+            </span>
+          </button>
+        )}
+      </section>
 
       {/* Weather Detail Modal */}
       {selectedDay && (

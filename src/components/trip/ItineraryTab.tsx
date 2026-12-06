@@ -8,7 +8,9 @@ import {
   Lightbulb,
   Loader2,
   MapPin,
+  Pencil,
   Plus,
+  Sparkles,
   Trash2,
   Umbrella,
   X,
@@ -19,6 +21,7 @@ import { buildMapLinks } from '@/lib/countryMeta';
 interface ItineraryTabProps {
   trip: PublicTrip;
   onSaveItinerary: (next: ItineraryStop[]) => Promise<void>;
+  onTripUpdated: (nextTrip: PublicTrip) => void;
 }
 
 const CATEGORIES: ItineraryStop['category'][] = [
@@ -31,14 +34,30 @@ const CATEGORIES: ItineraryStop['category'][] = [
   'other',
 ];
 
-export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProps) {
+const QUICK_VIBES = [
+  'Street Food & Markets',
+  'Local Bars & Nightlife',
+  'Coffee & Cafes',
+  'History & Culture',
+  'Hidden Gems',
+  'Art & Architecture',
+  'Shopping & Vinyl',
+  'Nature & Walks',
+];
+
+export default function ItineraryTab({
+  trip,
+  onSaveItinerary,
+  onTripUpdated,
+}: ItineraryTabProps) {
   const [isRaining, setIsRaining] = useState(false);
   const [infoStop, setInfoStop] = useState<ItineraryStop | null>(null);
   const [infoContent, setInfoContent] = useState('');
   const [loadingInfo, setLoadingInfo] = useState(false);
 
-  // Add / Edit modal
-  const [showAdd, setShowAdd] = useState(false);
+  // Add / Edit stop modal
+  const [showEditor, setShowEditor] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newDate, setNewDate] = useState('');
   const [newTime, setNewTime] = useState('');
@@ -47,6 +66,16 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
   const [newNotes, setNewNotes] = useState('');
   const [newRainSafe, setNewRainSafe] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // In-app AI Plan / Paste Notes modal
+  const [showAiBuilder, setShowAiBuilder] = useState(false);
+  const [aiMode, setAiMode] = useState<'generate' | 'import'>('generate');
+  const [aiVibes, setAiVibes] = useState<string[]>(['Street Food & Markets', 'Hidden Gems']);
+  const [aiPace, setAiPace] = useState<'relaxed' | 'balanced' | 'packed'>('balanced');
+  const [aiNotes, setAiNotes] = useState('');
+  const [aiReplace, setAiReplace] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiMessage, setAiMessage] = useState('');
 
   const { groups, tabs } = useMemo(() => {
     const map: Record<string, ItineraryStop[]> = {};
@@ -76,7 +105,36 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
     if (key === 'Flexible') return '💡 Ideas';
     const d = new Date(`${key}T12:00:00Z`);
     if (isNaN(d.getTime())) return key;
-    return d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return d.toLocaleDateString('en-US', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  };
+
+  const openAddModal = () => {
+    setEditingId(null);
+    setNewTitle('');
+    setNewDate(activeKey === 'Flexible' ? '' : activeKey);
+    setNewTime('');
+    setNewArea('');
+    setNewCategory('food');
+    setNewNotes('');
+    setNewRainSafe(true);
+    setShowEditor(true);
+  };
+
+  const openEditModal = (stop: ItineraryStop) => {
+    setEditingId(stop.id);
+    setNewTitle(stop.title);
+    setNewDate(stop.date || '');
+    setNewTime(stop.time || '');
+    setNewArea(stop.area || '');
+    setNewCategory(stop.category);
+    setNewNotes(stop.notes || '');
+    setNewRainSafe(stop.rainSafe);
+    setShowEditor(true);
   };
 
   const handleOpenInfo = async (stop: ItineraryStop) => {
@@ -105,27 +163,30 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
     }
   };
 
-  const handleAddStop = async (e: React.FormEvent) => {
+  const handleSaveStop = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || saving) return;
     setSaving(true);
     try {
-      let lat: number | undefined;
-      let lng: number | undefined;
+      const existing = editingId ? trip.itinerary.find((s) => s.id === editingId) : undefined;
+      let lat = existing?.lat;
+      let lng = existing?.lng;
 
-      // Best-effort geocode so the stop automatically shows up on the interactive Map tab
-      const geoQuery = `${newTitle.trim()} ${newArea.trim()} ${trip.destination.city} ${trip.destination.country}`;
-      const geoRes = await fetch(`/api/geocode?mode=place&q=${encodeURIComponent(geoQuery)}`).catch(() => null);
-      if (geoRes?.ok) {
-        const geoData = await geoRes.json();
-        if (geoData.results?.[0]) {
-          lat = geoData.results[0].lat;
-          lng = geoData.results[0].lng;
+      // Geocode on new stops or when title/area changed
+      if (!existing || existing.title !== newTitle.trim() || existing.area !== newArea.trim()) {
+        const geoQuery = `${newTitle.trim()} ${newArea.trim()} ${trip.destination.city} ${trip.destination.country}`;
+        const geoRes = await fetch(`/api/geocode?mode=place&q=${encodeURIComponent(geoQuery)}`).catch(() => null);
+        if (geoRes?.ok) {
+          const geoData = await geoRes.json();
+          if (geoData.results?.[0]) {
+            lat = geoData.results[0].lat;
+            lng = geoData.results[0].lng;
+          }
         }
       }
 
       const stop: ItineraryStop = {
-        id: `stop-${Date.now().toString(36)}`,
+        id: existing?.id || `stop-${Date.now().toString(36)}`,
         date: newDate.trim(),
         time: newTime.trim() || (newDate.trim() ? 'TBD' : 'Flexible'),
         title: newTitle.trim(),
@@ -135,6 +196,7 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
         rainSafe: newRainSafe,
         lat,
         lng,
+        cachedAiBlurb: existing?.cachedAiBlurb,
         externalLinks: buildMapLinks(
           `${newTitle.trim()} ${newArea.trim() || trip.destination.city}`,
           trip.destination.countryCode,
@@ -143,15 +205,56 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
         ),
       };
 
-      await onSaveItinerary([...trip.itinerary, stop]);
+      const nextList = existing
+        ? trip.itinerary.map((s) => (s.id === existing.id ? stop : s))
+        : [...trip.itinerary, stop];
+
+      await onSaveItinerary(nextList);
       setSelectedDay(stop.date || 'Flexible');
-      setNewTitle('');
-      setNewTime('');
-      setNewArea('');
-      setNewNotes('');
-      setShowAdd(false);
+      setShowEditor(false);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRunAiBuilder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (aiRunning) return;
+    setAiRunning(true);
+    setAiMessage('');
+    try {
+      const res = await fetch('/api/ai/itinerary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: trip.slug,
+          mode: aiMode,
+          vibes: aiVibes,
+          pace: aiPace,
+          notes: aiNotes,
+          replace: aiReplace,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiMessage(data.error || 'Could not update itinerary.');
+        return;
+      }
+      if (data.trip) {
+        onTripUpdated(data.trip);
+        const firstDated = data.trip.itinerary.find((s: ItineraryStop) => s.date);
+        if (firstDated?.date) setSelectedDay(firstDated.date);
+      }
+      if (data.warning) {
+        setAiMessage(`Added ${data.addedCount} stops using fallback (AI note: ${data.warning.slice(0, 90)})`);
+      } else {
+        setAiNotes('');
+        setShowAiBuilder(false);
+      }
+    } catch {
+      setAiMessage('Network error while generating itinerary.');
+    } finally {
+      setAiRunning(false);
     }
   };
 
@@ -167,59 +270,59 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Sticky Day Strip + Rain Toggle + Add Stop */}
-      <div
-        className="pt-card"
-        style={{
-          padding: 12,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div className="no-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', flex: 1, paddingBottom: 2 }}>
-            {tabs.map((key) => {
-              const active = key === activeKey;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSelectedDay(key)}
-                  className={`pt-btn ${active ? 'pt-btn-blue' : ''}`}
-                  style={{
-                    flexShrink: 0,
-                    padding: '8px 12px',
-                    fontSize: 11,
-                    opacity: active ? 1 : 0.72,
-                  }}
-                >
-                  {formatTabLabel(key)}
-                </button>
-              );
-            })}
-          </div>
+      {/* Clear Action Bar: Add Stop + AI Plan / Import + Rain Toggle */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 8 }}>
+        <button type="button" onClick={openAddModal} className="pt-btn pt-btn-yellow" style={{ fontSize: 11 }}>
+          <Plus size={15} strokeWidth={3} /> Add Stop
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAiMessage('');
+            setShowAiBuilder(true);
+          }}
+          className="pt-btn pt-btn-lime"
+          style={{ fontSize: 11 }}
+        >
+          <Sparkles size={14} strokeWidth={2.8} /> AI Plan / Import
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsRaining((r) => !r)}
+          className={`pt-btn pt-btn-icon ${isRaining ? 'pt-btn-pink' : ''}`}
+          title={isRaining ? 'Rain Plan ON — highlighting indoor spots' : 'Toggle Rain Plan filter'}
+          aria-label="Toggle Rain Mode"
+        >
+          {isRaining ? <Umbrella size={17} strokeWidth={2.8} /> : <Cloud size={17} strokeWidth={2.8} />}
+        </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => setIsRaining((r) => !r)}
-            className={`pt-btn pt-btn-icon ${isRaining ? 'pt-btn-pink' : 'pt-btn-lime'}`}
-            title={isRaining ? 'Rain Plan ON — highlighting indoor spots' : 'Toggle Rain Plan filter'}
-          >
-            {isRaining ? <Umbrella size={17} strokeWidth={2.8} /> : <Cloud size={17} strokeWidth={2.8} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setNewDate(activeKey === 'Flexible' ? '' : activeKey);
-              setShowAdd(true);
-            }}
-            className="pt-btn pt-btn-icon pt-btn-yellow"
-            title="Add stop"
-          >
-            <Plus size={18} strokeWidth={3} />
-          </button>
+      {/* Day Tabs Strip */}
+      <div className="pt-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div
+          className="no-scrollbar"
+          style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2, paddingRight: 4 }}
+        >
+          {tabs.map((key) => {
+            const active = key === activeKey;
+            const count = (groups[key] || []).length;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSelectedDay(key)}
+                className={`pt-btn ${active ? 'pt-btn-blue' : ''}`}
+                style={{
+                  flexShrink: 0,
+                  padding: '8px 12px',
+                  fontSize: 11,
+                  opacity: active ? 1 : 0.72,
+                }}
+              >
+                {formatTabLabel(key)} ({count})
+              </button>
+            );
+          })}
         </div>
 
         {isRaining && (
@@ -236,7 +339,7 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
               justifyContent: 'space-between',
             }}
           >
-            <span>☔ RAIN MODE ACTIVE — Highlighting indoor & covered spots</span>
+            <span>☔ RAIN MODE ACTIVE — Highlighting indoor &amp; covered spots</span>
             <button
               type="button"
               onClick={() => setIsRaining(false)}
@@ -306,24 +409,33 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 5 }}>
                     <button
                       type="button"
                       onClick={() => handleOpenInfo(stop)}
                       className="pt-btn pt-btn-yellow pt-btn-icon"
-                      style={{ width: 34, height: 34 }}
+                      style={{ width: 32, height: 32 }}
                       title="Local knowledge & AI tips"
                     >
-                      <Lightbulb size={15} strokeWidth={2.8} />
+                      <Lightbulb size={14} strokeWidth={2.8} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(stop)}
+                      className="pt-btn pt-btn-icon"
+                      style={{ width: 32, height: 32 }}
+                      title="Edit stop"
+                    >
+                      <Pencil size={13} strokeWidth={2.6} />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDelete(stop.id)}
                       className="pt-btn pt-btn-icon"
-                      style={{ width: 34, height: 34, color: 'var(--text-muted)' }}
+                      style={{ width: 32, height: 32, color: 'var(--text-muted)' }}
                       title="Remove stop"
                     >
-                      <Trash2 size={14} strokeWidth={2.5} />
+                      <Trash2 size={13} strokeWidth={2.5} />
                     </button>
                   </div>
                 </div>
@@ -385,21 +497,19 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
           })}
         </div>
       ) : (
-        <div className="pt-card" style={{ textAlign: 'center', padding: '40px 20px' }}>
-          <Calendar size={36} style={{ opacity: 0.25, marginBottom: 10 }} />
-          <p style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 700, color: 'var(--text-muted)' }}>
+        <div className="pt-card" style={{ textAlign: 'center', padding: '36px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+          <Calendar size={34} style={{ opacity: 0.25 }} />
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--text-muted)' }}>
             No stops yet for {formatTabLabel(activeKey)}.
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setNewDate(activeKey === 'Flexible' ? '' : activeKey);
-              setShowAdd(true);
-            }}
-            className="pt-btn pt-btn-primary"
-          >
-            <Plus size={15} strokeWidth={3} /> Add First Stop
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button type="button" onClick={() => setShowAiBuilder(true)} className="pt-btn pt-btn-lime">
+              <Sparkles size={14} /> Auto-Generate Plan
+            </button>
+            <button type="button" onClick={openAddModal} className="pt-btn pt-btn-yellow">
+              <Plus size={14} strokeWidth={3} /> Add Stop Manually
+            </button>
+          </div>
         </div>
       )}
 
@@ -448,17 +558,17 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
         </div>
       )}
 
-      {/* Add Stop Modal */}
-      {showAdd && (
-        <div className="pt-modal-backdrop" onClick={() => setShowAdd(false)} role="dialog" aria-modal="true">
-          <form className="pt-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleAddStop}>
-            <div className="pt-modal-header" style={{ background: 'var(--accent-lime)', color: 'var(--text-on-accent)' }}>
-              <h3 className="pt-heading" style={{ fontSize: 18, color: 'inherit' }}>
-                Add Itinerary Stop
+      {/* Add / Edit Stop Modal */}
+      {showEditor && (
+        <div className="pt-modal-backdrop" onClick={() => setShowEditor(false)} role="dialog" aria-modal="true">
+          <form className="pt-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSaveStop}>
+            <div className="pt-modal-header" style={{ background: 'var(--accent-yellow)', color: '#111111' }}>
+              <h3 className="pt-heading" style={{ fontSize: 18, color: '#111111' }}>
+                {editingId ? 'Edit Stop' : 'Add Itinerary Stop'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAdd(false)}
+                onClick={() => setShowEditor(false)}
                 className="pt-btn pt-btn-icon"
                 style={{ background: '#ffffff', color: '#111111' }}
               >
@@ -479,7 +589,7 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label className="pt-label">Date (blank = Flexible)</label>
+                  <label className="pt-label">Date (blank = 💡 Ideas)</label>
                   <input
                     type="date"
                     className="pt-input"
@@ -546,7 +656,145 @@ export default function ItineraryTab({ trip, onSaveItinerary }: ItineraryTabProp
             </div>
             <div className="pt-modal-footer">
               <button type="submit" disabled={saving} className="pt-btn pt-btn-primary" style={{ width: '100%' }}>
-                {saving ? 'Geocoding & Saving...' : 'Save to Plan & Map'}
+                {saving ? 'Geocoding & Saving...' : editingId ? 'Save Changes' : 'Save to Plan & Map'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* AI Plan Generator / Notes Importer Modal */}
+      {showAiBuilder && (
+        <div className="pt-modal-backdrop" onClick={() => setShowAiBuilder(false)} role="dialog" aria-modal="true">
+          <form className="pt-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleRunAiBuilder}>
+            <div className="pt-modal-header" style={{ background: 'var(--accent-lime)', color: 'var(--text-on-accent)' }}>
+              <h3 className="pt-heading" style={{ fontSize: 18, color: 'inherit' }}>
+                ✨ Build or Import Itinerary
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAiBuilder(false)}
+                className="pt-btn pt-btn-icon"
+                style={{ background: '#ffffff', color: '#111111' }}
+              >
+                <X size={18} strokeWidth={3} />
+              </button>
+            </div>
+
+            <div className="pt-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setAiMode('generate')}
+                  className={`pt-btn ${aiMode === 'generate' ? 'pt-btn-blue' : ''}`}
+                  style={{ fontSize: 11, padding: '10px 8px' }}
+                >
+                  ✨ AI Starter Plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiMode('import')}
+                  className={`pt-btn ${aiMode === 'import' ? 'pt-btn-blue' : ''}`}
+                  style={{ fontSize: 11, padding: '10px 8px' }}
+                >
+                  📋 Paste Notes
+                </button>
+              </div>
+
+              {aiMode === 'generate' ? (
+                <>
+                  <div>
+                    <label className="pt-label">Pick Vibes for {trip.destination.city}</label>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {QUICK_VIBES.map((v) => {
+                        const active = aiVibes.includes(v);
+                        return (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() =>
+                              setAiVibes((prev) =>
+                                prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]
+                              )
+                            }
+                            className={`pt-btn ${active ? 'pt-btn-lime' : ''}`}
+                            style={{ padding: '6px 10px', fontSize: 10.5 }}
+                          >
+                            {active ? '✓ ' : '+ '}
+                            {v}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="pt-label">Pace</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                      {(['relaxed', 'balanced', 'packed'] as const).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setAiPace(p)}
+                          className={`pt-btn ${aiPace === p ? 'pt-btn-yellow' : ''}`}
+                          style={{ padding: '8px 6px', fontSize: 10.5 }}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="pt-label">Special Requests or Must-Dos (Optional)</label>
+                    <textarea
+                      className="pt-textarea"
+                      rows={3}
+                      value={aiNotes}
+                      onChange={(e) => setAiNotes(e.target.value)}
+                      placeholder="e.g. 40th birthday dinner Saturday night, great craft beer spots, avoid tourist traps..."
+                    />
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label className="pt-label">Paste Rough Notes / Group Chat List *</label>
+                  <textarea
+                    className="pt-textarea"
+                    rows={6}
+                    value={aiNotes}
+                    onChange={(e) => setAiNotes(e.target.value)}
+                    placeholder={`Paste one stop per line or messy chat notes:\n- Day 1: Food market & rooftop drinks\n- Vinyl shops in the afternoon\n- Indoor art museum (rain backup)`}
+                    required
+                  />
+                </div>
+              )}
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={aiReplace}
+                  onChange={(e) => setAiReplace(e.target.checked)}
+                />
+                Replace existing stops (unchecked appends to your current plan)
+              </label>
+
+              {aiMessage && (
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#dc2626' }}>{aiMessage}</div>
+              )}
+            </div>
+
+            <div className="pt-modal-footer">
+              <button type="submit" disabled={aiRunning} className="pt-btn pt-btn-primary" style={{ width: '100%' }}>
+                {aiRunning ? (
+                  <>
+                    <Loader2 size={15} className="pt-spin" /> Building Your Plan...
+                  </>
+                ) : aiMode === 'generate' ? (
+                  'Generate Rough Itinerary & Map Pins'
+                ) : (
+                  'Import Notes into Itinerary'
+                )}
               </button>
             </div>
           </form>

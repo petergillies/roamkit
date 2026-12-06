@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPlaceKnowledge } from '@/lib/ai';
 import { getTripBySlug, saveTrip, verifyUnlockToken } from '@/lib/storage';
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   try {
     const { slug, stopId, title, area } = await req.json();

@@ -346,6 +346,10 @@ export default function TripAppShell({
             <ItineraryTab
               trip={trip}
               onSaveItinerary={(itinerary) => handleUpdateTrip({ itinerary })}
+              onTripUpdated={(nextTrip) => {
+                setTrip(nextTrip);
+                flashToast('Plan Updated');
+              }}
             />
           )}
 

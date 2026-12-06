@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   buildEmergencyCard,
-  buildMapLinks,
   getCountryDefaults,
   isEnglishSpeakingCountry,
 } from '@/lib/countryMeta';
 import {
   generateAllergyCard,
+  generateStarterItinerary,
   generateStarterPhrases,
   generateTaxiCard,
   parseBrainDumpNotes,
@@ -20,6 +20,8 @@ import {
   toPublicTrip,
 } from '@/lib/storage';
 import { ChecklistItem, DestinationInfo, InfoCard, StayInfo, Trip } from '@/lib/types';
+
+export const maxDuration = 60;
 
 export async function GET() {
   try {
@@ -95,16 +97,25 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Build Info Cards in parallel (Taxi + Allergy/Dietary + Emergency)
-    const cardPromises: Promise<InfoCard>[] = [];
-    if (stayAddress) {
-      cardPromises.push(generateTaxiCard(stayName || 'Our Stay', stayAddress, destination));
-    }
-
     const allergies: string[] = Array.isArray(body.allergies)
       ? body.allergies.map((a: unknown) => String(a).trim()).filter(Boolean)
       : [];
 
+    const vibes: string[] = Array.isArray(body.vibes)
+      ? body.vibes.map((v: unknown) => String(v).trim()).filter(Boolean)
+      : [];
+
+    const pace = ['relaxed', 'balanced', 'packed'].includes(body.pace)
+      ? (body.pace as 'relaxed' | 'balanced' | 'packed')
+      : 'balanced';
+
+    const autoGenerateItinerary = body.autoGenerateItinerary !== false;
+
+    // Build Info Cards in parallel (Taxi + Allergy/Dietary)
+    const cardPromises: Promise<InfoCard>[] = [];
+    if (stayAddress) {
+      cardPromises.push(generateTaxiCard(stayName || 'Our Stay', stayAddress, destination));
+    }
     for (const allergen of allergies.slice(0, 4)) {
       cardPromises.push(generateAllergyCard(allergen, destination));
     }
@@ -113,39 +124,35 @@ export async function POST(req: NextRequest) {
     const endDate = String(body.endDate || startDate);
     const brainDump = String(body.brainDump || '');
 
-    const [generatedCards, starterPhrases, parsedStops] = await Promise.all([
+    // Generate itinerary:
+    // - If autoGenerateItinerary is ON (default), generate a full tailored starter plan incorporating vibes, dates, allergies, and any rough notes!
+    // - If autoGenerateItinerary is OFF and notes were pasted, parse only the pasted notes cleanly.
+    const itineraryPromise = autoGenerateItinerary
+      ? generateStarterItinerary({
+          destination,
+          startDate,
+          endDate,
+          travelerCount: travelers.length,
+          vibes,
+          pace,
+          stayName,
+          stayAddress,
+          allergies,
+          notes: brainDump,
+        }).then((r) => r.stops)
+      : brainDump.trim()
+      ? parseBrainDumpNotes(brainDump, destination, startDate)
+      : Promise.resolve([]);
+
+    const [generatedCards, starterPhrases, itinerary] = await Promise.all([
       Promise.all(cardPromises),
-      enabledModules.language ? generateStarterPhrases(destination, travelers.length) : Promise.resolve([]),
-      brainDump.trim() ? parseBrainDumpNotes(brainDump, destination, startDate) : Promise.resolve([]),
+      enabledModules.language
+        ? generateStarterPhrases(destination, travelers.length)
+        : Promise.resolve([]),
+      itineraryPromise,
     ]);
 
     const infoCards: InfoCard[] = [...generatedCards, buildEmergencyCard(destination)];
-
-    // Add a starter itinerary item if none were parsed so the schedule feels alive
-    const itinerary =
-      parsedStops.length > 0
-        ? parsedStops
-        : [
-            {
-              id: 'stop-welcome-1',
-              date: startDate,
-              time: 'Afternoon',
-              title: `Arrive & Explore ${destination.city}`,
-              area: stayName || destination.city,
-              address: stayAddress || `${destination.city}, ${destination.country}`,
-              category: 'sight' as const,
-              notes: 'Drop bags, grab a coffee or first local meal, and get your bearings.',
-              rainSafe: true,
-              lat: destination.lat,
-              lng: destination.lng,
-              externalLinks: buildMapLinks(
-                stayAddress || `${destination.city} ${destination.country}`,
-                destination.countryCode,
-                destination.lat,
-                destination.lng
-              ),
-            },
-          ];
 
     const checklist: ChecklistItem[] = [
       { id: 'chk-1', text: 'Passport & travel insurance saved offline', category: 'before', done: false },
@@ -178,7 +185,9 @@ export async function POST(req: NextRequest) {
       id: `trip-${Date.now().toString(36)}`,
       slug,
       title,
-      subtitle: String(body.subtitle || '').trim() || `${destination.city} • ${travelers.length > 1 ? `${travelers.length} Travelers` : 'Solo Pocket Guide'}`,
+      subtitle:
+        String(body.subtitle || '').trim() ||
+        `${destination.city} • ${travelers.length > 1 ? `${travelers.length} Travelers` : 'Solo Travel Kit'}`,
       theme,
       defaultMode: theme === 'midnight' ? 'dark' : 'light',
       passcodeHash,

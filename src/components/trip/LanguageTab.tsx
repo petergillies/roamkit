@@ -274,7 +274,27 @@ export default function LanguageTab({
             )}
           </div>
 
-          <form onSubmit={handleChatSend} style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          {/* One-tap starter prompts */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+            {[
+              `Rainy afternoon ideas in ${trip.destination.city}`,
+              `Best local dinner spot near our stay`,
+              `Best way to get from the airport`,
+            ].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                disabled={chatLoading}
+                onClick={() => setChatInput(prompt)}
+                className="pt-pill"
+                style={{ cursor: 'pointer', fontSize: 10 }}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleChatSend} style={{ display: 'flex', gap: 8, marginTop: 4 }}>
             <input
               className="pt-input"
               value={chatInput}

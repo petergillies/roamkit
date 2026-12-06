@@ -49,6 +49,17 @@ const COMMON_ALLERGIES = [
   'Vegetarian',
 ];
 
+const TRIP_VIBES = [
+  'Street Food & Markets',
+  'Local Bars & Nightlife',
+  'Coffee & Cafes',
+  'History & Culture',
+  'Hidden Gems',
+  'Art & Architecture',
+  'Shopping & Vinyl',
+  'Nature & Scenic Walks',
+];
+
 const HOME_CURRENCIES = ['AUD', 'USD', 'GBP', 'EUR', 'CAD', 'NZD', 'SGD'];
 
 const THEME_OPTIONS: { id: ThemePreset; name: string; vibe: string; bg: string; accent: string }[] = [
@@ -75,7 +86,7 @@ export default function TripBuilderClient() {
   });
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
-    d.setDate(d.getDate() + 36);
+    d.setDate(d.getDate() + 35);
     return d.toISOString().slice(0, 10);
   });
   const [homeCurrency, setHomeCurrency] = useState('AUD');
@@ -98,7 +109,10 @@ export default function TripBuilderClient() {
     aiGuide: true,
   });
 
-  // Step 3: Rough notes / Brain dump
+  // Step 3: Vibes, Pace & Rough Notes
+  const [vibes, setVibes] = useState<string[]>(['Street Food & Markets', 'Hidden Gems']);
+  const [pace, setPace] = useState<'relaxed' | 'balanced' | 'packed'>('balanced');
+  const [autoGenerateItinerary, setAutoGenerateItinerary] = useState(true);
   const [brainDump, setBrainDump] = useState('');
 
   // Step 4: Theme & Passcode
@@ -130,7 +144,7 @@ export default function TripBuilderClient() {
       } finally {
         setSearchingGeo(false);
       }
-    }, 260);
+    }, 240);
 
     return () => clearTimeout(timer);
   }, [destQuery]);
@@ -143,11 +157,70 @@ export default function TripBuilderClient() {
     setEnabledModules((prev) => ({ ...prev, language: !isEng }));
   };
 
+  // Auto-commit any typed-but-unclicked inputs when advancing steps so nothing is silently lost
+  const commitPendingInputs = async (): Promise<{
+    resolvedDest: GeoChoice;
+    resolvedTravelers: string[];
+    resolvedAllergies: string[];
+  }> => {
+    let resolvedDest = destination;
+    if (destQuery.trim().length >= 2) {
+      if (geoResults[0]) {
+        resolvedDest = geoResults[0];
+        selectDestination(geoResults[0]);
+      } else {
+        try {
+          const res = await fetch(`/api/geocode?q=${encodeURIComponent(destQuery.trim())}`);
+          const data = await res.json();
+          if (data.results?.[0]) {
+            resolvedDest = data.results[0];
+            selectDestination(data.results[0]);
+          }
+        } catch {
+          // keep current destination
+        }
+      }
+    }
+
+    let resolvedTravelers = travelers;
+    if (travelerInput.trim()) {
+      const additions = travelerInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s && !travelers.includes(s));
+      if (additions.length > 0) {
+        resolvedTravelers = [...travelers, ...additions];
+        setTravelers(resolvedTravelers);
+        setEnabledModules((prev) => ({ ...prev, budget: resolvedTravelers.length > 1 }));
+      }
+      setTravelerInput('');
+    }
+
+    let resolvedAllergies = allergies;
+    if (customAllergy.trim()) {
+      const clean = customAllergy.trim();
+      if (!allergies.includes(clean)) {
+        resolvedAllergies = [...allergies, clean];
+        setAllergies(resolvedAllergies);
+      }
+      setCustomAllergy('');
+    }
+
+    return { resolvedDest, resolvedTravelers, resolvedAllergies };
+  };
+
+  const handleNextStep = async () => {
+    await commitPendingInputs();
+    setStep((s) => Math.min(4, s + 1) as 1 | 2 | 3 | 4);
+  };
+
   const addTraveler = () => {
-    const clean = travelerInput.trim();
-    if (!clean) return;
-    if (!travelers.includes(clean)) {
-      const next = [...travelers, clean];
+    const additions = travelerInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s && !travelers.includes(s));
+    if (additions.length > 0) {
+      const next = [...travelers, ...additions];
       setTravelers(next);
       setEnabledModules((prev) => ({ ...prev, budget: next.length > 1 }));
     }
@@ -166,6 +239,10 @@ export default function TripBuilderClient() {
     );
   };
 
+  const toggleVibe = (v: string) => {
+    setVibes((prev) => (prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v]));
+  };
+
   const addCustomAllergy = () => {
     const clean = customAllergy.trim();
     if (!clean) return;
@@ -178,21 +255,26 @@ export default function TripBuilderClient() {
     setSubmitting(true);
     setErrorMsg('');
     try {
+      const { resolvedDest, resolvedTravelers, resolvedAllergies } = await commitPendingInputs();
+
       const res = await fetch('/api/trips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: title.trim() || `${destination.city} Trip`,
-          destination,
+          title: title.trim() || `${resolvedDest.city} Trip`,
+          destination: resolvedDest,
           startDate,
           endDate,
           homeCurrency,
-          travelers: travelers.length > 0 ? travelers : ['Me'],
+          travelers: resolvedTravelers.length > 0 ? resolvedTravelers : ['Me'],
           stayName,
           stayAddress,
           stayBookingUrl,
-          allergies,
+          allergies: resolvedAllergies,
           enabledModules,
+          vibes,
+          pace,
+          autoGenerateItinerary,
           brainDump,
           theme,
           passcode,
@@ -215,7 +297,9 @@ export default function TripBuilderClient() {
       router.push(`/t/${data.trip.slug}`);
     } catch (err) {
       console.error('Mint trip error:', err);
-      setErrorMsg(err instanceof Error ? `Error creating trip: ${err.message}` : 'Network error creating trip.');
+      setErrorMsg(
+        err instanceof Error ? `Error creating trip: ${err.message}` : 'Network error creating trip.'
+      );
       setSubmitting(false);
     }
   };
@@ -238,7 +322,10 @@ export default function TripBuilderClient() {
               <button
                 key={s}
                 type="button"
-                onClick={() => setStep(s as 1 | 2 | 3 | 4)}
+                onClick={async () => {
+                  await commitPendingInputs();
+                  setStep(s as 1 | 2 | 3 | 4);
+                }}
                 className={`pt-btn ${step === s ? 'pt-btn-primary' : ''}`}
                 style={{ padding: '7px 11px', fontSize: 11 }}
               >
@@ -274,7 +361,7 @@ export default function TripBuilderClient() {
                 </div>
 
                 <div>
-                  <label className="pt-label">Destination City</label>
+                  <label className="pt-label">Destination City (Search &amp; Pick)</label>
                   <div style={{ position: 'relative' }}>
                     <Search size={16} style={{ position: 'absolute', left: 12, top: 14, color: 'var(--text-muted)' }} />
                     <input
@@ -282,7 +369,13 @@ export default function TripBuilderClient() {
                       style={{ paddingLeft: 38 }}
                       value={destQuery}
                       onChange={(e) => setDestQuery(e.target.value)}
-                      placeholder="Search any city worldwide..."
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && geoResults[0]) {
+                          e.preventDefault();
+                          selectDestination(geoResults[0]);
+                        }
+                      }}
+                      placeholder="Type any city worldwide (e.g. Kyoto, Barcelona, Hanoi)..."
                     />
                   </div>
 
@@ -304,7 +397,7 @@ export default function TripBuilderClient() {
                           onClick={() => selectDestination(r)}
                           style={{
                             border: 'none',
-                            background: 'transparent',
+                            background: idx === 0 ? 'var(--bg-subtle)' : 'transparent',
                             textAlign: 'left',
                             padding: '9px 10px',
                             borderRadius: 8,
@@ -343,7 +436,7 @@ export default function TripBuilderClient() {
                   >
                     <span style={{ fontSize: 13, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <MapPin size={14} color="var(--accent-pink)" />
-                      {destination.city}, {destination.country}
+                      Selected: {destination.city}, {destination.country}
                     </span>
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>
                       {destination.localLanguageName} • {destination.localCurrency} • {destination.timezone}
@@ -357,7 +450,7 @@ export default function TripBuilderClient() {
                         key={d.city}
                         type="button"
                         onClick={() => selectDestination(d)}
-                        className={`pt-pill`}
+                        className="pt-pill"
                         style={{
                           cursor: 'pointer',
                           background: destination.city === d.city ? 'var(--accent-lime)' : undefined,
@@ -392,7 +485,7 @@ export default function TripBuilderClient() {
                 <div>
                   <label className="pt-label">
                     <Users size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                    Who&apos;s Going? (1 for solo, or add group names for Spend &amp; Who Pays?)
+                    Who&apos;s Going? (1 for solo, or add crew names for Spend &amp; Who Pays?)
                   </label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                     {travelers.map((t) => (
@@ -420,7 +513,7 @@ export default function TripBuilderClient() {
                           addTraveler();
                         }
                       }}
-                      placeholder="Add traveler name..."
+                      placeholder="Add traveler name (or comma-separated)..."
                     />
                     <button type="button" onClick={addTraveler} className="pt-btn pt-btn-lime">
                       <Plus size={15} /> Add
@@ -433,7 +526,7 @@ export default function TripBuilderClient() {
             {step === 2 && (
               <>
                 <div>
-                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 2 of 4 • Key Cards & Modules</span>
+                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 2 of 4 • Key Cards &amp; Modules</span>
                   <h1 className="pt-heading" style={{ fontSize: 28 }}>
                     Stay, Safety Cards &amp; Tools
                   </h1>
@@ -512,7 +605,7 @@ export default function TripBuilderClient() {
                 </div>
 
                 <div>
-                  <label className="pt-label">Modules Included in Your Pocket App</label>
+                  <label className="pt-label">Modules Included in Your Trip Kit</label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                     {(
                       [
@@ -545,23 +638,89 @@ export default function TripBuilderClient() {
             {step === 3 && (
               <>
                 <div>
-                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 3 of 4 • Optional Seed</span>
+                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 3 of 4 • Rough Itinerary Prep</span>
                   <h1 className="pt-heading" style={{ fontSize: 28 }}>
-                    Paste Rough Notes or Ideas
+                    Shape Your Starter Plan
                   </h1>
                   <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                    Got a messy group chat list of restaurants, bars, or neighborhoods? Paste it below—we&apos;ll turn it into rough itinerary cards (or skip and add stops on the road).
+                    Pick your trip vibes and paste any must-dos or rough notes—RoamKit will pre-populate a day-by-day rough itinerary (with rain-safe tags &amp; map pins) that you can freely edit later.
                   </p>
                 </div>
 
+                {/* Auto-generate toggle */}
+                <label
+                  className="pt-card"
+                  style={{
+                    padding: 14,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    cursor: 'pointer',
+                    background: autoGenerateItinerary ? 'var(--bg-subtle)' : 'var(--bg-surface)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={autoGenerateItinerary}
+                    onChange={(e) => setAutoGenerateItinerary(e.target.checked)}
+                    style={{ width: 18, height: 18 }}
+                  />
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 900 }}>
+                      ✨ Auto-populate a rough starter itinerary &amp; map pins
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      Generates real stops in {destination.city} matching your vibes, dates, and notes below.
+                    </div>
+                  </div>
+                </label>
+
                 <div>
-                  <label className="pt-label">Rough Plan / Wishlist (Optional)</label>
+                  <label className="pt-label">Trip Vibes &amp; Interests</label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {TRIP_VIBES.map((v) => {
+                      const active = vibes.includes(v);
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => toggleVibe(v)}
+                          className={`pt-btn ${active ? 'pt-btn-lime' : ''}`}
+                          style={{ padding: '7px 11px', fontSize: 11 }}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {v}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="pt-label">Pace</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                    {(['relaxed', 'balanced', 'packed'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPace(p)}
+                        className={`pt-btn ${pace === p ? 'pt-btn-blue' : ''}`}
+                        style={{ padding: '9px 10px', fontSize: 11 }}
+                      >
+                        {p === 'relaxed' ? '🐢 Relaxed' : p === 'balanced' ? '⚖️ Balanced' : '⚡ Packed'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="pt-label">Must-Dos, Rough Notes, or Group Chat Ideas (Optional)</label>
                   <textarea
                     className="pt-textarea"
-                    rows={8}
+                    rows={5}
                     value={brainDump}
                     onChange={(e) => setBrainDump(e.target.value)}
-                    placeholder={`Example:\n- Day 1 evening: Ramen alley & local craft beer\n- Tsukiji outer market morning walk\n- TeamLab Borderless (good if raining!)\n- Golden Gai izakaya hopping`}
+                    placeholder={`Paste anything you already have in mind:\n- Day 1 evening: Ramen alley & craft beer\n- Iconic covered food market (rain-safe)\n- Birthday dinner spot on Friday night\n- Indie coffee roasters & vinyl shops`}
                   />
                 </div>
               </>
@@ -570,7 +729,7 @@ export default function TripBuilderClient() {
             {step === 4 && (
               <>
                 <div>
-                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 4 of 4 • Theme & Launch</span>
+                  <span className="pt-pill" style={{ marginBottom: 8 }}>Step 4 of 4 • Theme &amp; Launch</span>
                   <h1 className="pt-heading" style={{ fontSize: 28 }}>
                     Pick Your Vibe &amp; Mint App
                   </h1>
@@ -659,7 +818,7 @@ export default function TripBuilderClient() {
               {step < 4 ? (
                 <button
                   type="button"
-                  onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3 | 4)}
+                  onClick={handleNextStep}
                   className="pt-btn pt-btn-primary"
                 >
                   Continue <ArrowRight size={14} />
@@ -674,11 +833,11 @@ export default function TripBuilderClient() {
                 >
                   {submitting ? (
                     <>
-                      <Loader2 size={15} className="pt-spin" /> Minting Pocket App...
+                      <Loader2 size={15} className="pt-spin" /> Building Plan &amp; Cards...
                     </>
                   ) : (
                     <>
-                      <Sparkles size={15} /> Create Pocket App
+                      <Sparkles size={15} /> Create RoamKit App
                     </>
                   )}
                 </button>
@@ -740,6 +899,17 @@ export default function TripBuilderClient() {
                   <div style={{ fontSize: 9, fontWeight: 700, opacity: 0.75, marginTop: 2 }}>
                     {destination.localLanguageName}
                   </div>
+                </div>
+              </div>
+
+              <div className="pt-card" style={{ padding: 12 }}>
+                <div style={{ fontSize: 9, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 6 }}>
+                  {autoGenerateItinerary ? `✨ AUTO-PLAN (${pace.toUpperCase()})` : 'MANUAL PLAN'}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {(vibes.length > 0 ? vibes.slice(0, 3) : ['Custom Stops']).map((v) => (
+                    <span key={v} className="pt-pill">{v.split('&')[0].trim()}</span>
+                  ))}
                 </div>
               </div>
 
