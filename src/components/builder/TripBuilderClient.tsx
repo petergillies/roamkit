@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { EnabledModules, ThemePreset } from '@/lib/types';
 import { OTHER_CURRENCIES, POPULAR_CURRENCIES } from '@/lib/currencies';
+import SmartAddressInput from '@/components/shared/SmartAddressInput';
 
 interface GeoChoice {
   city: string;
@@ -96,6 +97,8 @@ export default function TripBuilderClient() {
   // Step 2: Stay, Safety Cards & Modules
   const [stayName, setStayName] = useState('');
   const [stayAddress, setStayAddress] = useState('');
+  const [stayLat, setStayLat] = useState<number | undefined>(undefined);
+  const [stayLng, setStayLng] = useState<number | undefined>(undefined);
   const [stayBookingUrl, setStayBookingUrl] = useState('');
   const [allergies, setAllergies] = useState<string[]>([]);
   const [customAllergy, setCustomAllergy] = useState('');
@@ -269,6 +272,8 @@ export default function TripBuilderClient() {
           travelers: resolvedTravelers.length > 0 ? resolvedTravelers : ['Me'],
           stayName,
           stayAddress,
+          stayLat,
+          stayLng,
           stayBookingUrl,
           allergies: resolvedAllergies,
           enabledModules,
@@ -568,12 +573,28 @@ export default function TripBuilderClient() {
                 </div>
 
                 <div>
-                  <label className="pt-label">Accommodation Address (Builds Your Bilingual Taxi Card)</label>
-                  <input
-                    className="pt-input"
+                  <label className="pt-label">Accommodation Address (Auto-suggests Full Address &amp; Pins on Map)</label>
+                  <SmartAddressInput
                     value={stayAddress}
-                    onChange={(e) => setStayAddress(e.target.value)}
-                    placeholder={`Street address in ${destination.city}...`}
+                    onChange={(val) => {
+                      setStayAddress(val);
+                      setStayLat(undefined);
+                      setStayLng(undefined);
+                    }}
+                    onSelect={(item) => {
+                      setStayAddress(item.fullAddress);
+                      setStayLat(item.lat);
+                      setStayLng(item.lng);
+                      if (!stayName.trim() && item.name) setStayName(item.name);
+                    }}
+                    biasLat={destination.lat}
+                    biasLng={destination.lng}
+                    biasCity={destination.city}
+                    biasCountry={destination.country}
+                    biasCountryCode={destination.countryCode}
+                    placeholder={`Search hotel, resort, or street in ${destination.city}...`}
+                    verified={stayLat !== undefined && stayLng !== undefined}
+                    externalSearchQuery={stayName}
                   />
                 </div>
 

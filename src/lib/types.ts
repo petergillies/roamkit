@@ -123,6 +123,8 @@ export interface FlightInfo {
   arrTerminal?: string;
   arrGate?: string;
   status?: string;
+  statusNote?: string;
+  lastCheckedAt?: string;
 }
 
 export interface ChecklistItem {

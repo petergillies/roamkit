@@ -87,6 +87,8 @@ export async function POST(req: NextRequest) {
     const stays: StayInfo[] = [];
     const stayName = String(body.stayName || '').trim();
     const stayAddress = String(body.stayAddress || '').trim();
+    const stayLat = typeof body.stayLat === 'number' && !isNaN(body.stayLat) ? body.stayLat : destination.lat;
+    const stayLng = typeof body.stayLng === 'number' && !isNaN(body.stayLng) ? body.stayLng : destination.lng;
     if (stayName || stayAddress) {
       stays.push({
         id: 'stay-1',
@@ -95,8 +97,8 @@ export async function POST(req: NextRequest) {
         bookingUrl: String(body.stayBookingUrl || '').trim() || undefined,
         checkIn: String(body.stayCheckIn || '').trim() || undefined,
         checkOut: String(body.stayCheckOut || '').trim() || undefined,
-        lat: destination.lat,
-        lng: destination.lng,
+        lat: stayLat,
+        lng: stayLng,
       });
     }
 
