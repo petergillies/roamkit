@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { EnabledModules, ThemePreset } from '@/lib/types';
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES } from '@/lib/currencies';
 
 interface GeoChoice {
   city: string;
@@ -60,7 +61,6 @@ const TRIP_VIBES = [
   'Nature & Scenic Walks',
 ];
 
-const HOME_CURRENCIES = ['AUD', 'USD', 'GBP', 'EUR', 'CAD', 'NZD', 'SGD'];
 
 const THEME_OPTIONS: { id: ThemePreset; name: string; vibe: string; bg: string; accent: string }[] = [
   { id: 'neobrutalist', name: 'Neobrutalist', vibe: 'Bold borders, sticker badges', bg: '#f2f1ec', accent: '#A3E635' },
@@ -475,9 +475,20 @@ export default function TripBuilderClient() {
                   <div>
                     <label className="pt-label">Home Currency</label>
                     <select className="pt-select" value={homeCurrency} onChange={(e) => setHomeCurrency(e.target.value)}>
-                      {HOME_CURRENCIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
+                      <optgroup label="Most Common">
+                        {POPULAR_CURRENCIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="All Currencies">
+                        {OTHER_CURRENCIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                   </div>
                 </div>

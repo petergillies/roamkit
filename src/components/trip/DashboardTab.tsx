@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Cloud,
   CloudRain,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { InfoCard, PublicTrip, WeatherDay } from '@/lib/types';
+import { OTHER_CURRENCIES, POPULAR_CURRENCIES } from '@/lib/currencies';
 
 interface DashboardTabProps {
   trip: PublicTrip;
@@ -26,16 +29,37 @@ export default function DashboardTab({
   const [weather, setWeather] = useState<WeatherDay[]>([]);
   const [selectedDay, setSelectedDay] = useState<WeatherDay | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
+  const weatherStripRef = useRef<HTMLDivElement>(null);
 
-  // Quick Currency Converter state
+  // Quick Currency Converter state (user can pick ANY currency; preference remembered on device)
+  const localCurrency = trip.destination.localCurrency || 'USD';
+  const [userCurrency, setUserCurrency] = useState<string>(() => trip.homeCurrency || 'AUD');
   const [rate, setRate] = useState<number | null>(null);
-  const [localAmount, setLocalAmount] = useState<string>('10000');
+  const [amountInput, setAmountInput] = useState<string>(() =>
+    ['KRW', 'JPY', 'VND', 'IDR'].includes(localCurrency) ? '10000' : '50'
+  );
   const [flipped, setFlipped] = useState(false);
 
-  const showCurrency =
-    trip.destination.localCurrency &&
-    trip.homeCurrency &&
-    trip.destination.localCurrency !== trip.homeCurrency;
+  // Hydrate user's saved preferred currency from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('rk_preferred_currency');
+      if (saved && saved.length === 3) {
+        setUserCurrency(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSelectUserCurrency = (nextCode: string) => {
+    setUserCurrency(nextCode);
+    try {
+      localStorage.setItem('rk_preferred_currency', nextCode);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -53,16 +77,22 @@ export default function DashboardTab({
   }, [trip.destination.lat, trip.destination.lng, trip.destination.timezone]);
 
   useEffect(() => {
-    if (!showCurrency) return;
-    const cacheKey = `rk_rate_${trip.destination.localCurrency}_${trip.homeCurrency}`;
+    if (localCurrency === userCurrency) {
+      setRate(1);
+      return;
+    }
+
+    const cacheKey = `rk_rate_${localCurrency}_${userCurrency}`;
     const cached = typeof window !== 'undefined' ? localStorage.getItem(cacheKey) : null;
     if (cached) {
       const parsed = parseFloat(cached);
       if (!isNaN(parsed)) setRate(parsed);
+    } else {
+      setRate(null);
     }
 
     fetch(
-      `/api/rates?from=${encodeURIComponent(trip.destination.localCurrency)}&to=${encodeURIComponent(trip.homeCurrency)}`
+      `/api/rates?from=${encodeURIComponent(localCurrency)}&to=${encodeURIComponent(userCurrency)}`
     )
       .then((r) => r.json())
       .then((d) => {
@@ -72,7 +102,7 @@ export default function DashboardTab({
         }
       })
       .catch(() => {});
-  }, [showCurrency, trip.destination.localCurrency, trip.homeCurrency]);
+  }, [localCurrency, userCurrency]);
 
   const tripTiming = useMemo(() => {
     const start = new Date(`${trip.startDate}T00:00:00`);
@@ -118,11 +148,15 @@ export default function DashboardTab({
   };
 
   const convertedValue = useMemo(() => {
-    const num = parseFloat(localAmount);
+    const num = parseFloat(amountInput);
     if (isNaN(num) || !rate) return '—';
     const out = flipped ? num / rate : num * rate;
     return out >= 100 ? Math.round(out).toLocaleString() : out.toFixed(2);
-  }, [localAmount, rate, flipped]);
+  }, [amountInput, rate, flipped]);
+
+  const scrollWeather = (delta: number) => {
+    weatherStripRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -238,11 +272,41 @@ export default function DashboardTab({
         </section>
       )}
 
-      {/* 7-Day Live Forecast */}
+      {/* 7-Day Live Forecast (with PC scroll arrows + mouse-wheel support) */}
       {weather.length > 0 && (
         <section>
-          <h3 className="pt-section-label">{trip.destination.city} 7-Day Forecast</h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <h3 className="pt-section-label" style={{ margin: 0 }}>
+              {trip.destination.city} 7-Day Forecast
+            </h3>
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                onClick={() => scrollWeather(-180)}
+                className="pt-btn pt-btn-icon"
+                style={{ width: 28, height: 28 }}
+                aria-label="Scroll forecast left"
+              >
+                <ChevronLeft size={15} strokeWidth={3} />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollWeather(180)}
+                className="pt-btn pt-btn-icon"
+                style={{ width: 28, height: 28 }}
+                aria-label="Scroll forecast right"
+              >
+                <ChevronRight size={15} strokeWidth={3} />
+              </button>
+            </div>
+          </div>
           <div
+            ref={weatherStripRef}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && weatherStripRef.current) {
+                weatherStripRef.current.scrollLeft += e.deltaY;
+              }
+            }}
             className="no-scrollbar"
             style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6, paddingTop: 2 }}
           >
@@ -292,59 +356,96 @@ export default function DashboardTab({
         </section>
       )}
 
-      {/* Quick Currency Converter */}
-      {showCurrency && (
-        <section>
-          <h3 className="pt-section-label">Pocket Currency Converter</h3>
-          <div className="pt-card" style={{ padding: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  {flipped ? trip.homeCurrency : trip.destination.localCurrency}
-                </div>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  value={localAmount}
-                  onChange={(e) => setLocalAmount(e.target.value)}
-                  className="pt-input"
-                  style={{ padding: '10px 12px', fontSize: 16, fontWeight: 800 }}
-                  aria-label="Amount to convert"
-                />
+      {/* Pocket Currency Converter with full Home Currency Dropdown */}
+      <section>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
+          <h3 className="pt-section-label" style={{ margin: 0 }}>
+            Pocket Currency Converter
+          </h3>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10, fontWeight: 800, color: 'var(--text-muted)' }}>
+            <span>YOUR CURRENCY:</span>
+            <select
+              value={userCurrency}
+              onChange={(e) => handleSelectUserCurrency(e.target.value)}
+              className="pt-select"
+              aria-label="Select your home currency"
+              style={{
+                width: 'auto',
+                padding: '4px 8px',
+                fontSize: 11,
+                fontWeight: 800,
+                borderRadius: 8,
+              }}
+            >
+              <optgroup label="Most Common">
+                {POPULAR_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="All Currencies">
+                {OTHER_CURRENCIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+        </div>
+
+        <div className="pt-card" style={{ padding: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
+                {flipped ? userCurrency : localCurrency}
               </div>
+              <input
+                type="number"
+                inputMode="decimal"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                className="pt-input"
+                style={{ padding: '10px 12px', fontSize: 16, fontWeight: 800 }}
+                aria-label="Amount to convert"
+              />
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setFlipped((f) => !f)}
-                className="pt-btn pt-btn-yellow pt-btn-icon"
-                style={{ marginTop: 16 }}
-                title="Swap currencies"
+            <button
+              type="button"
+              onClick={() => setFlipped((f) => !f)}
+              className="pt-btn pt-btn-yellow pt-btn-icon"
+              style={{ marginTop: 16 }}
+              title="Swap currencies"
+              aria-label="Swap conversion direction"
+            >
+              <ArrowLeftRight size={16} strokeWidth={2.8} />
+            </button>
+
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
+                {flipped ? localCurrency : userCurrency}
+              </div>
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-btn)',
+                  background: 'var(--bg-subtle)',
+                  border: 'var(--border-width) solid var(--border-subtle)',
+                  fontSize: 16,
+                  fontWeight: 900,
+                  fontVariantNumeric: 'tabular-nums',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
               >
-                <ArrowLeftRight size={16} strokeWidth={2.8} />
-              </button>
-
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  {flipped ? trip.destination.localCurrency : trip.homeCurrency}
-                </div>
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-btn)',
-                    background: 'var(--bg-subtle)',
-                    border: 'var(--border-width) solid var(--border-subtle)',
-                    fontSize: 16,
-                    fontWeight: 900,
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {convertedValue}
-                </div>
+                {convertedValue}
               </div>
             </div>
           </div>
-        </section>
-      )}
+        </div>
+      </section>
 
       {/* Upcoming Itinerary Highlights (or quick Build Plan CTA) */}
       <section>

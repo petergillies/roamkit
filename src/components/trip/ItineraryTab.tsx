@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   ExternalLink,
   Lightbulb,
@@ -54,6 +56,7 @@ export default function ItineraryTab({
   const [infoStop, setInfoStop] = useState<ItineraryStop | null>(null);
   const [infoContent, setInfoContent] = useState('');
   const [loadingInfo, setLoadingInfo] = useState(false);
+  const dayStripRef = useRef<HTMLDivElement>(null);
 
   // Add / Edit stop modal
   const [showEditor, setShowEditor] = useState(false);
@@ -297,32 +300,62 @@ export default function ItineraryTab({
         </button>
       </div>
 
-      {/* Day Tabs Strip */}
+      {/* Day Tabs Strip (with PC scroll arrows + mouse-wheel support) */}
       <div className="pt-card" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div
-          className="no-scrollbar"
-          style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2, paddingRight: 4 }}
-        >
-          {tabs.map((key) => {
-            const active = key === activeKey;
-            const count = (groups[key] || []).length;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSelectedDay(key)}
-                className={`pt-btn ${active ? 'pt-btn-blue' : ''}`}
-                style={{
-                  flexShrink: 0,
-                  padding: '8px 12px',
-                  fontSize: 11,
-                  opacity: active ? 1 : 0.72,
-                }}
-              >
-                {formatTabLabel(key)} ({count})
-              </button>
-            );
-          })}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            onClick={() => dayStripRef.current?.scrollBy({ left: -170, behavior: 'smooth' })}
+            className="pt-btn pt-btn-icon"
+            style={{ width: 30, height: 32, flexShrink: 0 }}
+            aria-label="Scroll days left"
+            title="Scroll days left"
+          >
+            <ChevronLeft size={16} strokeWidth={3} />
+          </button>
+
+          <div
+            ref={dayStripRef}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && dayStripRef.current) {
+                dayStripRef.current.scrollLeft += e.deltaY;
+              }
+            }}
+            className="no-scrollbar"
+            style={{ display: 'flex', gap: 8, overflowX: 'auto', flex: 1, paddingBottom: 2, paddingRight: 4 }}
+          >
+            {tabs.map((key) => {
+              const active = key === activeKey;
+              const count = (groups[key] || []).length;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedDay(key)}
+                  className={`pt-btn ${active ? 'pt-btn-blue' : ''}`}
+                  style={{
+                    flexShrink: 0,
+                    padding: '8px 12px',
+                    fontSize: 11,
+                    opacity: active ? 1 : 0.72,
+                  }}
+                >
+                  {formatTabLabel(key)} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => dayStripRef.current?.scrollBy({ left: 170, behavior: 'smooth' })}
+            className="pt-btn pt-btn-icon"
+            style={{ width: 30, height: 32, flexShrink: 0 }}
+            aria-label="Scroll days right"
+            title="Scroll days right"
+          >
+            <ChevronRight size={16} strokeWidth={3} />
+          </button>
         </div>
 
         {isRaining && (

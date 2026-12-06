@@ -51,12 +51,9 @@ export default function LeafletMapCanvas({
     });
     mapRef.current = map;
 
-    const tileUrl = isDark
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-
-    L.tileLayer(tileUrl, {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    // Free OpenStreetMap tiles (zero API key required; styled via CSS filter in dark mode)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
 
@@ -98,11 +95,12 @@ export default function LeafletMapCanvas({
       map.remove();
       mapRef.current = null;
     };
-  }, [centerLat, centerLng, pins, isDark]);
+  }, [centerLat, centerLng, pins]);
 
   return (
     <div
       ref={containerRef}
+      className={isDark ? 'pt-map-dark' : ''}
       style={{
         width: '100%',
         height: '100%',
